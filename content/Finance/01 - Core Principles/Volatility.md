@@ -1,3 +1,6 @@
+---
+publish: true
+---
 
 ## 🧩 Definition
 **Volatility** measures the magnitude and frequency of price fluctuations of an asset.  

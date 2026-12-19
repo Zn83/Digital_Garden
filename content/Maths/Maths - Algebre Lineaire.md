@@ -3,6 +3,7 @@ sticker: emoji//1f9ee
 title: Algèbre Linéaire
 draft: false
 tags:
+publish: true
 ---
 # Fiche : Algèbre linéaire
 

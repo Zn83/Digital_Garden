@@ -1,3 +1,6 @@
+---
+publish: true
+---
 ## Alpha in Finance
 
 **Alpha** measures the **excess return, la surperformance** of an investment relative to a benchmark index (e.g., S&P 500). It represents the value added (or lost) by active management compared to passive market performance.

@@ -2,6 +2,7 @@
 title: Risks & Returns
 draft: false
 tags:
+publish: true
 ---
 
 # CAPM and Its Role in Valuation

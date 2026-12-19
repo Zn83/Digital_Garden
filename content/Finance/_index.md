@@ -4,5 +4,6 @@ title: Finance
 draft: false
 tags:
 outlineOf: "\n"
+publish: true
 ---
 

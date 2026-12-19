@@ -1,5 +1,6 @@
 ---
 sticker: emoji//1f4c4
+publish: true
 ---
 
 ## 1. Définition

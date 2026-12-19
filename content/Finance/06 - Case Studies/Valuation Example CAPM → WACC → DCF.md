@@ -1,5 +1,6 @@
 ---
 aliases:
+publish: true
 ---
 > [!info] Reminder Flow Diagram: CAPM → WACC → DCF
 > 

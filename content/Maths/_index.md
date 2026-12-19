@@ -4,8 +4,9 @@ title: Maths
 draft: false
 tags:
 outlineOf: "\n"
+publish: true
 ---
-<ContentOutline />
+ <ContentOutline />
 
 ## [[Maths/Maths - Algebre Lineaire.md|Algèbre]]
 

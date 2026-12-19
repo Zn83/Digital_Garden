@@ -1,4 +1,6 @@
 import { QuartzComponentConstructor, QuartzComponentProps } from "./types"
+import { resolveRelative } from "../util/path"
+import { FullSlug } from "../util/path"
 
 const FinanceGrid: QuartzComponentConstructor = () => {
 
@@ -65,7 +67,8 @@ const FinanceGrid: QuartzComponentConstructor = () => {
 
             <div class="card-grid">
               {files.map((file) => (
-                <a href={`${file.slug!}`} class="card">
+                console.log(file.slug),
+                <a href={`/${file.slug}`} class="card">
                   <div class="card-header">
                     <span class="card-icon">📄</span>
                     <span class="card-title">

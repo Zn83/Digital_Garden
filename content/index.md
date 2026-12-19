@@ -2,6 +2,7 @@
 title: Index
 draft: false
 tags:
+publish: true
 ---
 
 
