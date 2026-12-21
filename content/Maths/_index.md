@@ -1,14 +1,9 @@
 ---
-sticker: emoji//1f5fa-fe0f
+sticker: emoji//1f4d0
 title: Maths
-draft: false
-tags:
-outlineOf: "\n"
 publish: true
 ---
- <ContentOutline />
-
-## [[Maths/Maths - Algebre Lineaire.md|Algèbre]]
+## [[Maths - Algebre Lineaire|Algèbre]]
 
 ``` mermaid
 mindmap
