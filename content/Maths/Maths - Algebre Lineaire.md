@@ -1,6 +1,7 @@
 ---
 sticker: emoji//1f9ee
 title: Algèbre Linéaire
+section: Algèbre
 draft: false
 tags:
 publish: true

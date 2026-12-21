@@ -3,117 +3,101 @@ sticker: emoji//1f4d0
 title: Maths
 publish: true
 ---
-## [[Maths - Algebre Lineaire|Algèbre]]
+## 🗺️ Carte des maths
 
-``` mermaid
-mindmap
-  root Algèbre
-    Algèbre linéaire
-      Vecteurs
-        Exemple : représentation d'une image en vecteur
-      Matrices
-        Exemple : produit X·w en régression
-      Tenseurs
-        Exemple : batch d'images en deep learning
-      Valeurs propres
-        Exemple : PCA pour réduction de dimension
-      Décompositions
-        Exemple : compression d'image par SVD
-    Algèbre abstraite
-      Groupes
-        Exemple : symétries d'un polygone
-      Anneaux
-        Exemple : arithmétique modulaire RSA
-      Corps
-        Exemple : calculs en cryptographie
-    Algèbre multilinéaire
-      Exemple : tenseurs en réseaux de neurones
-```
-
+```mermaid
 ---
-## Analyse
-``` mermaid
-mindmap
-  root Analyse
-    Analyse réelle
-      Calcul différentiel
-        Exemple : optimisation par gradient
-      Séries
-        Exemple : séries de Taylor pour approximation
-      Équations différentielles
-        Exemple : modèle logistique
-    Analyse complexe
-      Exemple : intégrales par résidus
-    Analyse fonctionnelle
-      Espaces de Hilbert
-        Exemple : moindres carrés
-    Analyse harmonique
-      Transformées de Fourier
-        Exemple : spectrogramme audio
-      Convolution
-        Exemple : filtrage passe-bas gaussien
-```
+config:
+  flowchart:
+    wrappingWidth: 360
+    nodeSpacing: 22
+    rankSpacing: 45
 ---
-## Maths appliquées
+flowchart LR
+  M(["Maths"])
+  M --- ALG["Algèbre"]
+  M --- ANA["Analyse"]
+  M --- APP["Maths appliquées"]
+  M --- PRO["Probabilités<br/>et statistiques"]
+  M --- GEO["Géométrie<br/>et topologie"]
 
-``` mermaid
-mindmap
-  root Mathématiques appliquées
-    Optimisation
-      Convexe
-        Exemple : LASSO pour sélection de variables
-      Non convexe
-        Exemple : entraînement de réseaux neuronaux
-    Analyse numérique
-      Méthodes itératives
-        Exemple : gradient conjugué pour Ax=b
-    Traitement du signal
-      Séries temporelles
-        Exemple : prévision ARIMA
-      Convolution
-        Exemple : filtre gaussien passe-bas
-      Transformées
-        Exemple : Fourier pour détection de fréquence
-    Machine Learning
-      Supervisé
-        Exemple : régression linéaire
-      Non supervisé
-        Exemple : clustering k-means
-      Deep Learning
-        CNN
-          Exemple : détection d'objets
-        RNN
-          Exemple : prédiction de séries
-        Transformers
-          Exemple : traduction automatique
+  ALG --- ALG1["Algèbre linéaire<br/>Algèbre abstraite<br/>Algèbre multilinéaire"]
+  ANA --- ANA1["Analyse réelle<br/>Analyse complexe<br/>Analyse fonctionnelle<br/>Analyse harmonique"]
+  APP --- APP1["Optimisation<br/>Analyse numérique<br/>Traitement du signal<br/>Machine learning"]
+  PRO --- PRO1["Probabilités<br/>Inférence bayésienne<br/>Séries temporelles<br/>Modèles probabilistes"]
+  GEO --- GEO1["Géométrie euclidienne<br/>Géométrie différentielle<br/>Topologie"]
+
+  classDef racine fill:#5b86ad55,stroke:#5b86ad,stroke-width:2px
+  classDef alg fill:#5b86ad26,stroke:#5b86ad
+  classDef ana fill:#5c9a7c26,stroke:#5c9a7c
+  classDef app fill:#c08a3e26,stroke:#c08a3e
+  classDef pro fill:#8a6bb026,stroke:#8a6bb0
+  classDef geo fill:#b8696a26,stroke:#b8696a
+  class M racine
+  class ALG,ALG1 alg
+  class ANA,ANA1 ana
+  class APP,APP1 app
+  class PRO,PRO1 pro
+  class GEO,GEO1 geo
 ```
----
 
-## Probabilités et Statistiques
+## À quoi ça sert
 
-``` mermaid
-mindmap
-  root Probabilités et Statistiques
-    Probabilités
-      Exemple : loi normale pour modéliser le bruit
-    Inférence bayésienne
-      Exemple : mise à jour de croyances
-    Séries temporelles
-      Exemple : ARIMA pour prévision
-    Modèles probabilistes
-      Exemple : HMM pour suivi d'état
-```
----
+> [!example]- 🔢 Algèbre
+>
+> | Domaine | Notion | Exemple |
+> | --- | --- | --- |
+> | [[Maths - Algebre Lineaire\|Algèbre linéaire]] | Vecteurs | Représentation d'une image en vecteur |
+> | | Matrices | Produit X·w en régression |
+> | | Tenseurs | Batch d'images en deep learning |
+> | | Valeurs propres | PCA pour réduction de dimension |
+> | | Décompositions | Compression d'image par SVD |
+> | Algèbre abstraite | Groupes | Symétries d'un polygone |
+> | | Anneaux | Arithmétique modulaire RSA |
+> | | Corps | Calculs en cryptographie |
+> | Algèbre multilinéaire | | Tenseurs en réseaux de neurones |
 
-## Topologie
+> [!example]- 📈 Analyse
+>
+> | Domaine | Notion | Exemple |
+> | --- | --- | --- |
+> | Analyse réelle | Calcul différentiel | Optimisation par gradient |
+> | | Séries | Séries de Taylor pour approximation |
+> | | Équations différentielles | Modèle logistique |
+> | Analyse complexe | | Intégrales par résidus |
+> | Analyse fonctionnelle | Espaces de Hilbert | Moindres carrés |
+> | Analyse harmonique | Transformées de Fourier | Spectrogramme audio |
+> | | Convolution | Filtrage passe-bas gaussien |
 
-``` mermaid
-mindmap
-  root Géométrie et Topologie
-    Géométrie euclidienne
-      Exemple : distance euclidienne pour k-NN
-    Géométrie différentielle
-      Exemple : optimisation sur variétés
-    Topologie
-      Exemple : TDA pour analyse de formes
-```
+> [!example]- 🛠️ Maths appliquées
+>
+> | Domaine | Notion | Exemple |
+> | --- | --- | --- |
+> | Optimisation | Convexe | LASSO pour sélection de variables |
+> | | Non convexe | Entraînement de réseaux neuronaux |
+> | Analyse numérique | Méthodes itératives | Gradient conjugué pour Ax=b |
+> | Traitement du signal | Séries temporelles | Prévision ARIMA |
+> | | Convolution | Filtre gaussien passe-bas |
+> | | Transformées | Fourier pour détection de fréquence |
+> | Machine learning | Supervisé | Régression linéaire |
+> | | Non supervisé | Clustering k-means |
+> | | Deep learning : CNN | Détection d'objets |
+> | | Deep learning : RNN | Prédiction de séries |
+> | | Deep learning : Transformers | Traduction automatique |
+
+> [!example]- 🎲 Probabilités et statistiques
+>
+> | Domaine | Exemple |
+> | --- | --- |
+> | Probabilités | Loi normale pour modéliser le bruit |
+> | Inférence bayésienne | Mise à jour de croyances |
+> | Séries temporelles | ARIMA pour prévision |
+> | Modèles probabilistes | HMM pour suivi d'état |
+
+> [!example]- 🌀 Géométrie et topologie
+>
+> | Domaine | Exemple |
+> | --- | --- |
+> | Géométrie euclidienne | Distance euclidienne pour k-NN |
+> | Géométrie différentielle | Optimisation sur variétés |
+> | Topologie | TDA pour analyse de formes |

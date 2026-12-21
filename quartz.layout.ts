@@ -52,10 +52,10 @@ export const defaultListPageLayout: PageLayout = {
     Component.Breadcrumbs(),
     Component.ArticleTitle(),
     Component.ContentMeta(),
-    //Component.FinanceGrid(),
     Component.ConditionalRender({
        component: Component.IndexGrid(),
-       condition: (page) => page.fileData.slug === "Finance/index",
+       // pages d'index des dossiers de premier niveau : Finance, Maths…
+       condition: (page) => /^(?!tags\/)[^/]+\/index$/.test(page.fileData.slug ?? ""),
      }),
 
     

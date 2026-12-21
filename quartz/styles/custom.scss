@@ -13,62 +13,101 @@
   font-style: italic;
 }
 
-/* SECTION (le conteneur autour des cartes) */
-.card-section {
-  border-radius: 16px;
-  padding: 20px;
-  margin-bottom: 24px;
-  border: 1px solid var(--lightgray);
-  background-color: var(--bg);
-}
-
-/* GRID */
-.card-grid {
+/* GRILLE DES PAGES D'INDEX (IndexGrid.tsx) : une section occupe autant de colonnes qu'elle a de cartes */
+.index-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.75rem 0.9rem;
+  margin: 1.5rem 0 2.5rem;
+
+  .index-section {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .span-2 {
+    grid-column: span 2;
+  }
+  .span-3 {
+    grid-column: 1 / -1;
+  }
+
+  h2 {
+    margin: 0 0 0.7rem;
+    font-size: 1.05rem;
+    line-height: 1.3;
+  }
+  .index-icon {
+    margin-right: 0.45rem;
+  }
+
+  .card-grid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+  }
+  .span-2 .card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .span-3 .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--lightgray);
+    border-radius: 10px;
+    background-color: var(--highlight);
+    transition:
+      border-color 0.15s ease,
+      transform 0.15s ease;
+
+    &:hover,
+    &:focus-visible {
+      border-color: var(--tertiary);
+      transform: translateY(-2px);
+    }
+  }
+  .card-title {
+    display: flex;
+    gap: 0.5rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--dark);
+    overflow-wrap: anywhere;
+  }
+  .card-desc {
+    font-size: 0.85rem;
+    font-weight: 400;
+    line-height: 1.4;
+    color: var(--darkgray);
+  }
+  .card-meta {
+    margin-top: auto;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--darkgray);
+    opacity: 0.75;
+  }
+
+  @media (max-width: 700px) {
+    &,
+    .span-2 .card-grid,
+    .span-3 .card-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .span-2,
+    .span-3 {
+      grid-column: auto;
+    }
+  }
 }
 
-/* CARD */
-.card {
-  display: block;
-  padding: 14px;
-  border-radius: 12px;
-  border: 1px solid var(--lightgray);
-  background-color: var(--bg-secondary);
-  text-decoration: none;
-  transition: all 0.15s ease;
-}
-
-/* HOVER */
-.card:hover {
-  border-color: var(--gray);
-  transform: translateY(-2px);
-}
-
-/* HEADER */
-.card-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-/* ICON */
-.card-icon {
-  font-size: 1.1rem;
-}
-
-/* TITLE */
-.card-title {
-  font-weight: 600;
-  font-size: 0.9rem;
-  color: var(--text);
-}
-
-/* DESCRIPTION */
-.card-desc {
-  font-size: 0.75rem;
-  color: var(--gray);
-  line-height: 1.3;
+/* les cartes remplacent la liste automatique du dossier */
+.page:has(.index-grid) .page-listing {
+  display: none;
 }
