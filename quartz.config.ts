@@ -17,7 +17,7 @@ const config: QuartzConfig = {
       provider: "plausible",
     },
     locale: "en-US",
-    baseUrl: "zn83.github.io",
+    baseUrl: "zn83.github.io/Digital_Garden",
     basePath: "Digital_Garden",
     ignorePatterns: ["private", "templates", ".obsidian"],
     defaultDateType: "modified",
