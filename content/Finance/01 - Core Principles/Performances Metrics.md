@@ -1,4 +1,5 @@
 ---
+lang: en
 publish: true
 ---
 ## Alpha in Finance

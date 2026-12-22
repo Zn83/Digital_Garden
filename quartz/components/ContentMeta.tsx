@@ -4,6 +4,8 @@ import readingTime from "reading-time"
 import { classNames } from "../util/lang"
 import { i18n } from "../i18n"
 import { JSX } from "preact"
+import { LangTag } from "./LangTag"
+import { langOf } from "../util/garden"
 import style from "./styles/contentMeta.scss"
 
 interface ContentMetaOptions {
@@ -44,6 +46,7 @@ export default ((opts?: Partial<ContentMetaOptions>) => {
 
       return (
         <p show-comma={options.showComma} class={classNames(displayClass, "content-meta")}>
+          {langOf(fileData) && <LangTag page={fileData} />}
           {segments}
         </p>
       )

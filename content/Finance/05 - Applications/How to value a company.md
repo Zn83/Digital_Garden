@@ -3,6 +3,7 @@ sticker: emoji//1f3e6
 title: How to value a company
 draft: false
 tags:
+lang: en
 publish: true
 ---
 # Intro  - Business valuation methods

@@ -1,6 +1,7 @@
 ---
 sticker: emoji//1f4d0
 title: Maths
+lang: fr
 publish: true
 ---
 ## 🗺️ Carte des maths

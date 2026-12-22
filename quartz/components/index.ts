@@ -26,6 +26,7 @@ import ConditionalRender from "./ConditionalRender"
 import IndexGrid from "./IndexGrid"
 import HomeIndex from "./HomeIndex"
 import HomeTitle from "./HomeTitle"
+import NoteNav from "./NoteNav"
 
 export {
   ArticleTitle,
@@ -55,5 +56,6 @@ export {
   IndexGrid,
   HomeIndex,
   HomeTitle,
+  NoteNav,
   ConditionalRender,
 }

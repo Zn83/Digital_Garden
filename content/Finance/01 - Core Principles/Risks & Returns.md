@@ -2,6 +2,7 @@
 title: Risks & Returns
 draft: false
 tags:
+lang: en
 publish: true
 ---
 

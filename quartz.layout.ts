@@ -1,6 +1,7 @@
 import { PageLayout, SharedLayout } from "./quartz/cfg"
 import * as Component from "./quartz/components"
 import { QuartzComponent, QuartzComponentProps } from "./quartz/components/types"
+import { simplifySlug } from "./quartz/util/path"
 
 const isHome = (page: QuartzComponentProps) => page.fileData.slug === "index"
 const onHome = (component: QuartzComponent) =>
@@ -8,11 +9,22 @@ const onHome = (component: QuartzComponent) =>
 const exceptHome = (component: QuartzComponent) =>
   Component.ConditionalRender({ component, condition: (page) => !isHome(page) })
 
+/** Le graphe n'a d'intérêt que si la note est reliée à une autre. */
+const hasLinks = ({ fileData, allFiles }: QuartzComponentProps) => {
+  if (fileData.slug === "index") return false
+  const self = simplifySlug(fileData.slug!)
+  const slugs = new Set(allFiles.map((f) => simplifySlug(f.slug!)))
+  return (
+    (fileData.links ?? []).some((l) => l !== self && slugs.has(l)) ||
+    allFiles.some((f) => f.slug !== fileData.slug && f.links?.includes(self))
+  )
+}
+
 // components shared across all pages
 export const sharedPageComponents: SharedLayout = {
   head: Component.Head(),
   header: [],
-  afterBody: [onHome(Component.HomeIndex())],
+  afterBody: [onHome(Component.HomeIndex()), Component.NoteNav()],
   footer: Component.Footer({
     links: {},
   }),
@@ -50,7 +62,7 @@ export const defaultContentPageLayout: PageLayout = {
   ],
   left,
   right: [
-    exceptHome(Component.Graph()),
+    Component.ConditionalRender({ component: Component.Graph(), condition: hasLinks }),
     exceptHome(Component.DesktopOnly(Component.TableOfContents())),
     exceptHome(Component.Backlinks()),
   ],

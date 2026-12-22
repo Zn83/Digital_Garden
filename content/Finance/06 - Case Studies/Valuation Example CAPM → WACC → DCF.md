@@ -1,5 +1,7 @@
 ---
 aliases:
+lang: en
+description: "A worked example in three steps: the cost of equity with CAPM, the discount rate with WACC, then the value of the company with a DCF."
 publish: true
 ---
 > [!info] Reminder Flow Diagram: CAPM → WACC → DCF

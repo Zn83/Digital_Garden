@@ -4,6 +4,7 @@ title: Algèbre Linéaire
 section: Algèbre
 draft: false
 tags:
+lang: fr
 publish: true
 ---
 # Fiche : Algèbre linéaire

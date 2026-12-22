@@ -3,6 +3,7 @@ import { FullSlug, resolveRelative } from "../util/path"
 import {
   emojiOf,
   hueOf,
+  langOf,
   minutesOf,
   plural,
   sectionEmoji,
@@ -11,6 +12,7 @@ import {
   summaryOf,
   titleOf,
 } from "../util/garden"
+import { LangTag } from "./LangTag"
 
 /** Pages de dossier : une ligne par section, avec ses notes en cartes. Voir util/garden.ts. */
 const IndexGrid = (() => {
@@ -45,14 +47,17 @@ const IndexGrid = (() => {
                 const summary = summaryOf(page)
                 const emoji = emojiOf(page)
                 return (
-                  <li key={page.slug}>
+                  <li key={page.slug} lang={langOf(page) ?? undefined}>
                     <a href={resolveRelative(slug, page.slug!)} class="card">
                       <strong class="card-title">
                         {emoji && <span class="index-emoji">{emoji}</span>}
                         {titleOf(page)}
                       </strong>
                       {summary && <span class="card-desc">{summary}</span>}
-                      <span class="card-meta">{minutesOf(page)} min read</span>
+                      <span class="card-meta">
+                        <LangTag page={page} />
+                        {minutesOf(page)} min read
+                      </span>
                     </a>
                   </li>
                 )

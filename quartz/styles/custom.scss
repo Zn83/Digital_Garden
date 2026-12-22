@@ -16,14 +16,16 @@
 
 /* ───────── Couleurs par sujet : --hue vient de util/garden.ts ───────── */
 .index-grid,
-.home-subject {
+.home-subject,
+.note-nav {
   --subject: hsl(var(--hue) 45% 30%);
   --surface: hsl(var(--hue) 30% 95%);
   --surface-hover: hsl(var(--hue) 34% 90%);
 }
 :root[saved-theme="dark"] {
   .index-grid,
-  .home-subject {
+  .home-subject,
+  .note-nav {
     --subject: hsl(var(--hue) 42% 72%);
     --surface: hsl(var(--hue) 14% 14%);
     --surface-hover: hsl(var(--hue) 18% 19%);
@@ -188,7 +190,9 @@ footer {
     font-size: 0.875rem;
     color: var(--subject);
   }
-
+  .card-meta .lang-tag {
+    margin-right: 0.6rem;
+  }
   .index-emoji {
     margin-right: 0.4em;
   }
@@ -234,21 +238,41 @@ footer {
   display: none;
 }
 
-/* ───────── Accueil : le texte d'introduction, puis le sommaire du jardin ───────── */
+/* ───────── Étiquette de langue (propriété `lang`) ───────── */
+.lang-tag {
+  display: inline-block;
+  padding: 0.12em 0.45em;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font-size: 0.75rem;
+  font-weight: $semiBoldWeight;
+  line-height: 1.2;
+  letter-spacing: 0.03em;
+  text-decoration: none;
+  cursor: inherit;
+}
 .content-meta {
   margin-top: 0.6rem;
+
+  .lang-tag {
+    margin-right: 0.6rem;
+
+    &::after {
+      content: none !important; /* pas de virgule après l'étiquette */
+    }
+  }
 }
+
+/* ───────── Accueil : introduction, puis un panneau par sujet ───────── */
 body[data-slug="index"] {
   .home-heading {
-    max-width: 16ch;
-    font-size: clamp(2.2rem, 5vw, 3.4rem);
-    line-height: 1.05;
-    letter-spacing: -0.03em;
+    font-size: clamp(2.1rem, 4.2vw, 3.1rem);
+    line-height: 1.08;
+    letter-spacing: -0.025em;
   }
-  /* l'encadré « Abstract » de la note devient un simple texte d'introduction */
+  /* l'encadré « Abstract » de la note : premier paragraphe en accroche, les autres côte à côte */
   .callout[data-callout="abstract"] {
-    max-width: 65ch;
-    margin: 1.5rem 0 0;
+    margin: 1.25rem 0 0;
     padding: 0;
     border: 0;
     background: none;
@@ -256,25 +280,55 @@ body[data-slug="index"] {
     .callout-title {
       display: none;
     }
+    .callout-content {
+      display: block;
+    }
+    .callout-content:not(:has(> p)) > div,
+    .callout-content:has(> p) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.1rem 2.5rem;
+
+      @media all and (max-width: 700px) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
     p {
-      font-size: 1.1rem;
-      line-height: 1.6;
+      margin: 0;
+      font-size: 1.05rem;
+      line-height: 1.65;
+      text-wrap: pretty;
+    }
+    p:first-child {
+      grid-column: 1 / -1;
+      max-width: 62ch;
+      font-size: 1.3rem;
+      line-height: 1.5;
+      color: var(--dark);
     }
   }
 }
 
 .home-index {
-  margin-top: 3rem;
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 2.75rem;
 }
 .home-subject {
-  display: grid;
-  grid-template-columns: 11rem minmax(0, 1fr);
-  gap: 0.5rem 1.5rem;
-  padding: 1.5rem 0;
-  border-top: 1px solid var(--lightgray);
+  padding: 1.5rem;
+  border-radius: 16px;
+  background: var(--surface);
 
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    margin: 0 0 1rem;
+  }
   h2 {
-    margin: 0.35rem 0 0;
+    margin: 0;
     font-size: 1.6rem;
     line-height: 1.2;
     letter-spacing: -0.01em;
@@ -288,73 +342,119 @@ body[data-slug="index"] {
       text-underline-offset: 0.2em;
     }
   }
+  .index-emoji {
+    margin-right: 0.45em;
+  }
   .home-count {
-    display: block;
-    margin-top: 0.3rem;
-    font-family: var(--bodyFont);
-    font-size: 0.95rem;
-    font-weight: $normalWeight;
-    letter-spacing: 0;
-    color: var(--darkgray);
+    color: var(--subject);
   }
   ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+    gap: 0.6rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
   li {
+    display: flex;
     margin: 0;
   }
   li a {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 10rem 3.5rem;
-    gap: 1rem;
-    align-items: baseline;
-    padding: 0.6rem 0.9rem;
-    border-radius: 8px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.85rem 1rem;
+    border-radius: 10px;
+    background: var(--light);
     font-weight: $normalWeight;
     color: var(--darkgray);
+    transition: background-color 0.15s ease;
 
     &:hover {
-      background: var(--surface);
+      background: var(--surface-hover);
       color: var(--darkgray);
     }
   }
   .home-title {
     font-size: 1.1rem;
     font-weight: $semiBoldWeight;
+    line-height: 1.35;
     color: var(--dark);
   }
-  .home-section,
-  .home-time {
-    font-size: 0.95rem;
+  .home-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.75rem;
+    font-size: 0.9rem;
   }
-  .home-time {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
+  .lang-tag {
+    color: var(--subject);
   }
 
-  @media all and (max-width: 700px) {
-    grid-template-columns: minmax(0, 1fr);
+  @media all and (max-width: 600px) {
+    padding: 1.25rem 0.9rem 0.9rem;
 
-    li a {
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 0 1rem;
-      margin: 0 -0.9rem;
+    header {
+      padding: 0 0.25rem;
     }
-    .home-section {
-      grid-row: 2;
+  }
+}
+
+/* ───────── Bas de note : précédente / suivante ───────── */
+.note-nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-top: 3rem;
+
+  a {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.9rem 1.1rem;
+    border-radius: 10px;
+    background: var(--surface);
+    font-weight: $normalWeight;
+    color: var(--dark);
+    transition: background-color 0.15s ease;
+
+    &:hover {
+      background: var(--surface-hover);
+      color: var(--dark);
+    }
+  }
+  .next {
+    grid-column: 2;
+    text-align: right;
+  }
+  .note-nav-label {
+    font-size: 0.9rem;
+    color: var(--subject);
+  }
+
+  @media all and (max-width: 600px) {
+    grid-template-columns: 1fr;
+
+    .next {
+      grid-column: 1;
     }
   }
 }
 
 .card:focus-visible,
-.home-subject a:focus-visible {
+.home-subject a:focus-visible,
+.note-nav a:focus-visible {
   outline: 2px solid var(--subject);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .card {
+  .card,
+  .home-subject li a,
+  .note-nav a {
     transition: none;
   }
 }

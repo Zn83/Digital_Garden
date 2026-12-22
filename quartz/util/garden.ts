@@ -9,6 +9,7 @@ import { QuartzPluginData } from "../plugins/vfile"
  *   sticker      → son émoji
  *   title        → son titre
  *   description  → son résumé (sinon : le premier vrai paragraphe, sinon ses premières parties)
+ *   lang         → sa langue (fr ou en), affichée en étiquette
  *   section      → sa section, pour une note qui n'est pas dans un sous-dossier
  */
 export type Page = QuartzPluginData
@@ -58,10 +59,21 @@ export const titleOf = (page: Page) => page.frontmatter?.title ?? page.slug!
 export const minutesOf = (page: Page) =>
   Math.max(1, Math.ceil(readingTime(page.text ?? "").minutes))
 
-export function emojiOf(page: Page): string | null {
+/** Langue de la note : « fr », « en »… (« FR » ou « fr-FR » conviennent aussi) */
+export function langOf(page: Page): string | null {
+  const m = String(page.frontmatter?.lang ?? "").match(/^\s*([a-z]{2})\b/i)
+  return m ? m[1].toLowerCase() : null
+}
+
+export function stickerOf(page: Page): string | null {
   const sticker = page.frontmatter?.sticker
   const m = typeof sticker === "string" ? sticker.match(/^emoji\/\/([0-9a-f-]+)$/i) : null
-  const emoji = m ? String.fromCodePoint(...m[1].split("-").map((h) => parseInt(h, 16))) : null
+  return m ? String.fromCodePoint(...m[1].split("-").map((h) => parseInt(h, 16))) : null
+}
+
+/** Émoji d'une carte : le sticker, sauf l'icône de fichier par défaut */
+export function emojiOf(page: Page): string | null {
+  const emoji = stickerOf(page)
   return emoji && !GENERIC_STICKERS.includes(emoji) ? emoji : null
 }
 
