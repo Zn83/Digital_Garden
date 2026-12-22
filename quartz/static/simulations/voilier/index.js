@@ -680,8 +680,33 @@ export default async function ({ root, params, load }) {
   function showCurves(on) {
     follow.hidden = !on
     curves.setAttribute("aria-pressed", String(on))
+    dock()
+    // l'image, la timeline et les valeurs tiennent ensemble à l'écran
+    if (on && follow.classList.contains("docked"))
+      values.node.scrollIntoView({ block: "nearest", behavior: "smooth" })
     draw()
   }
+  /**
+   * Sur grand écran, les courbes prennent la place de la navigation du site, tant que la simulation est visible.
+   * Sinon, elles restent sous l'image.
+   */
+  let inView = true
+  function dock() {
+    const room = viewer.getBoundingClientRect().left
+    const wide = window.innerWidth > 1000 && room >= 300
+    follow.classList.toggle("docked", wide)
+    follow.classList.toggle("away", wide && !inView)
+    follow.style.setProperty("--room", `${room}px`)
+    document.documentElement.classList.toggle("sim-docked", wide && inView && !follow.hidden)
+  }
+  const roomObserver = new ResizeObserver(() => dock())
+  const viewObserver = new IntersectionObserver(
+    ([e]) => {
+      inView = e.intersectionRatio > 0.3
+      dock()
+    },
+    { threshold: [0.25, 0.35] },
+  )
   const seconds = (t) => `${Math.floor(t + 1e-6)}\u00a0s`
   let drawnMarks = ""
   function renderTimeline() {
@@ -1493,6 +1518,8 @@ export default async function ({ root, params, load }) {
     keelFoil.step()
   }
   animation = kit.loop(stage, frame)
+  roomObserver.observe(document.body)
+  viewObserver.observe(viewer)
   showInstant()
   renderTimeline()
   renderPlay()
@@ -1500,6 +1527,9 @@ export default async function ({ root, params, load }) {
 
   return () => {
     animation.stop()
+    roomObserver.disconnect()
+    viewObserver.disconnect()
+    document.documentElement.classList.remove("sim-docked")
     main.stop()
     rear.stop()
     chart.stop()
