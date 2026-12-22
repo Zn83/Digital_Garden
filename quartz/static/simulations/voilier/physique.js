@@ -23,9 +23,9 @@ export const BOAT = {
   keelArea: 1, // m², dérive baissée
   keelChord: 0.9,
 }
-const RHO_AIR = 1.225
-const RHO_WATER = 1025
-const G = 9.81
+export const RHO_AIR = 1.225
+export const RHO_WATER = 1025
+export const G = 9.81
 export const DEG = Math.PI / 180
 export const KNOT = 0.5144 // m/s
 /** Vitesse de carène : au-delà, la coque doit grimper sa propre vague. */
@@ -89,7 +89,7 @@ export function forces(state, controls) {
 
   // L'écoute limite l'ouverture de la bôme ; choquée trop loin, la voile se met en drapeau.
   const boom = clamp(Math.min(sheet, awa), 0, 90 * DEG)
-  const alpha = awa - boom
+  const alpha = Math.max(0, awa - boom)
   const cs = sailCoefficients(alpha)
   const qs = 0.5 * RHO_AIR * BOAT.sailArea * windApp ** 2 * Math.cos(phi)
   const lift = qs * cs.cl
@@ -116,7 +116,8 @@ export function forces(state, controls) {
   keelF.total = [keelF.lift[0] + keelF.drag[0], keelF.lift[1] + keelF.drag[1]]
 
   // Coque : frottement + vagues en longueur, résistance de travers en largeur (tirant d'eau faible).
-  const friction = 0.5 * RHO_WATER * BOAT.wetted * 0.004 * V * Math.abs(V) * (V < 0 ? 6 : 1)
+  const cf = V < 0 ? 0.024 : 0.004
+  const friction = 0.5 * RHO_WATER * BOAT.wetted * cf * V * Math.abs(V)
   const waves = 0.04 * BOAT.mass * G * Math.sign(V) * (Math.abs(V) / HULL_SPEED) ** 6
   const hull = [
     -(friction + waves),
@@ -139,7 +140,20 @@ export function forces(state, controls) {
     keelAttached: ck.attached,
     cl: cs.cl,
     cd: cs.cd,
-    heeling: -sail.total[1] * BOAT.sailHeight * Math.cos(phi),
+    // détail des calculs, pour calculs.js
+    parts: {
+      lift,
+      drag: drag + qw * windApp,
+      cf,
+      friction,
+      waves,
+      keelCl: ck.cl,
+      keelCd: ck.cd,
+      keelLift: kl,
+      keelDrag: kd,
+      hullSide: hull[1],
+    },
+    heeling: -air[1] * BOAT.sailHeight * Math.cos(phi),
     vmg: V * Math.cos(twa) - U * Math.sin(twa), // gain contre le vent
   }
 }
@@ -175,4 +189,41 @@ export function bestSheet(controls) {
     if (V > best.V) best = { V, sheet: c.sheet }
   }
   return best.sheet
+}
+
+/** Allure du bateau, d'après son cap par rapport au vent réel. */
+export function pointOfSail(twa) {
+  const a = twa / DEG
+  if (a < 30) return "Vent debout"
+  if (a < 52) return "Près"
+  if (a < 67) return "Bon plein"
+  if (a < 80) return "Petit largue"
+  if (a <= 100) return "Travers"
+  if (a < 120) return "Largue"
+  if (a < 160) return "Grand largue"
+  return "Vent arrière"
+}
+
+/** Ce que valent les réglages actuels par rapport aux meilleurs possibles au même cap. */
+export function assess(controls) {
+  const best = bestSheet(controls)
+  const run = (c) => {
+    const s = steady(c, undefined, 60)
+    return { ...s, vmg: s.V * Math.cos(c.twa) - s.U * Math.sin(c.twa) }
+  }
+  const upwind = controls.twa < 67 * DEG
+  const score = (r) => (upwind ? r.vmg : r.V)
+  let keel = { value: 1, score: -Infinity }
+  // on ne relève la dérive que si le gain est réel
+  for (const value of [1, 0.75, 0.5, 0.25, 0]) {
+    const sc = score(run({ ...controls, sheet: best, keel: value }))
+    if (sc > keel.score + 0.01) keel = { value, score: sc }
+  }
+  return {
+    best,
+    upwind,
+    keel: keel.value,
+    current: run(controls),
+    ideal: run({ ...controls, sheet: best }),
+  }
 }

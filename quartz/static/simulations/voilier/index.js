@@ -13,9 +13,10 @@ const TEXT = {
 }
 
 export default async function ({ root, params, load }) {
-  const [kit, P, { ThinFoil }] = await Promise.all([
+  const [kit, P, C, { ThinFoil }] = await Promise.all([
     load("lib/kit.js"),
     load("voilier/physique.js"),
+    load("voilier/calculs.js"),
     load("lib/tourbillons.js"),
   ])
   const { DEG, KNOT, BOAT } = P
@@ -212,14 +213,35 @@ export default async function ({ root, params, load }) {
       draw()
     },
   )
-  stage.append(main.node)
+  const badge = kit.el("div", { className: "sim-badge" })
+  stage.append(main.node, badge)
+  // les étiquettes des forces se cliquent, comme les valeurs affichées dessous
+  let hotspots = []
+  const spotAt = (e) => {
+    const box = main.node.getBoundingClientRect()
+    const x = e.clientX - box.left
+    const y = e.clientY - box.top
+    return hotspots.find((s) => x > s.x - 6 && x < s.x + s.w + 6 && y > s.y - 12 && y < s.y + s.h)
+  }
+  main.node.addEventListener("pointermove", (e) => {
+    main.node.style.cursor = spotAt(e) ? "pointer" : ""
+  })
+  main.node.addEventListener("click", (e) => {
+    const spot = spotAt(e)
+    if (spot) select(spot.key)
+  })
   const rear = kit.canvas("sim-inset", "Voilier vu de l'arrière, avec sa gîte", () => draw())
-  const look = kit.theme(root, () => draw())
+  const look = kit.theme(root, () => {
+    renderDetail()
+    draw()
+  })
 
   const settled = () => {
+    changed()
     // en pause, on montre directement le nouvel équilibre
     if (animation?.playing) return
     settle()
+    renderDetail()
     draw()
   }
   function settle() {
@@ -262,7 +284,7 @@ export default async function ({ root, params, load }) {
       max: 100,
       step: 5,
       value: controls.keel * 100,
-      format: (v) => (v === 0 ? "relevée" : v === 100 ? "baissée" : `${v} %`),
+      format: (v) => (v === 0 ? "0 %, relevée" : v === 100 ? "100 %, baissée" : `${v} %`),
       onInput: (v) => ((controls.keel = v / 100), settled()),
     }),
   }
@@ -308,14 +330,190 @@ export default async function ({ root, params, load }) {
   const pause = kit.button("Pause", () => {
     pause.textContent = animation.toggle() ? "Pause" : "Lancer"
   })
-  const values = kit.readouts([
-    ["speed", "Vitesse"],
-    ["vmg", "Gain contre le vent"],
-    ["leeway", "Glissement"],
-    ["heel", "Gîte"],
-    ["sail", "Voile"],
-  ])
-  const left = kit.el("div", { className: "sim-left" }, stage, values.node)
+  const values = kit.readouts(
+    [
+      ["speed", "Vitesse"],
+      ["vmg", "Gain contre le vent"],
+      ["leeway", "Glissement"],
+      ["heel", "Gîte"],
+      ["sail", "Voile"],
+      ["apparent", "Vent apparent"],
+      ["awa", "Angle du vent apparent"],
+      ["alpha", "Incidence de la voile"],
+      ["air", "Force du vent"],
+      ["water", "Force de l'eau"],
+    ],
+    (key) => select(key),
+  )
+  const hint = kit.el(
+    "p",
+    { className: "sim-hint" },
+    "Cliquez sur une valeur, ou sur une force dans l'image, pour voir son calcul.",
+  )
+
+  /* ───── Détail d'un calcul ───── */
+  let selected = null
+  let colored = true
+  let active = new Set() // grandeurs présentes dans la formule affichée
+  let write = null // moteur de formules, chargé au premier clic
+  const detail = kit.el("section", { className: "sim-detail", hidden: true })
+  detail.setAttribute("aria-label", "Détail du calcul")
+  const title = kit.el("h3")
+  const intro = kit.el("p")
+  const literal = kit.el("div", { className: "sim-formulas" })
+  const numeric = kit.el("div", { className: "sim-formulas" })
+  const terms = kit.el("div", { className: "sim-terms" })
+  const note = kit.el("p", { className: "sim-hint" })
+  detail.append(
+    kit.el(
+      "div",
+      { className: "sim-detail-head" },
+      title,
+      kit.toggle("Colorer les valeurs", colored, (on) => {
+        colored = on
+        renderDetail()
+        draw()
+      }),
+      kit.button("Fermer", () => select(null)),
+    ),
+    intro,
+    kit.el("h4", {}, "La formule"),
+    literal,
+    kit.el("h4", {}, "Avec les valeurs du moment"),
+    numeric,
+    note,
+    kit.el("h4", {}, "Ce que veut dire chaque symbole"),
+    terms,
+  )
+
+  const TINTS = {
+    //          clair      sombre
+    air: ["#b5440a", "#ff9d5c"],
+    water: ["#0b6a96", "#5cc3ee"],
+    wind: ["#806200", "#f0cf4a"],
+    apparent: ["#1c7a3e", "#74d99a"],
+    awa: ["#6b3fc4", "#c2a5ff"],
+    speed: ["#c2185b", "#ff86a5"],
+    twa: ["#007a72", "#43d1c3"],
+    leeway: ["#5a6c00", "#bccf4a"],
+    heel: ["#9c27a8", "#ea92f2"],
+    sheet: ["#7a5230", "#d9b595"],
+    alpha: ["#3b4fc0", "#93a8ff"],
+    keel: ["#4a6572", "#b3c5cf"],
+  }
+  const FAMILY = {
+    ...{ lift: "air", drag: "air", drive: "air", side: "air", vmg: "alpha", sail: "alpha" },
+    ...{ brake: "water", hold: "water", waterLift: "water", waterDrag: "water" },
+  }
+  const tintOf = (key) => TINTS[FAMILY[key] ?? key]?.[look.colors.dark ? 1 : 0]
+  /** Couleur d'une grandeur dans l'interface : seulement si elle figure dans la formule affichée. */
+  const highlight = (key) => (selected && colored && active.has(key) ? tintOf(key) : null)
+
+  async function select(key) {
+    selected = key === selected ? null : key
+    values.select(selected)
+    detail.hidden = !selected
+    if (selected && !write) {
+      title.textContent = C.QUANTITIES[selected].name
+      intro.textContent = "Chargement des formules…"
+      try {
+        write = await kit.formulas()
+      } catch {
+        intro.textContent =
+          "Les formules n'ont pas pu être chargées. Vérifiez la connexion, puis cliquez de nouveau."
+        return
+      }
+    }
+    renderDetail()
+    draw()
+  }
+
+  /** Réutilise les lignes existantes : seules les formules qui changent sont redessinées. */
+  function lines(box, formulas) {
+    while (box.children.length > formulas.length) box.lastChild.remove()
+    while (box.children.length < formulas.length) box.append(kit.el("div"))
+    formulas.forEach((tex, i) => write(box.children[i], tex, true))
+  }
+  function renderDetail() {
+    const uses = new Set()
+    if (selected && write) {
+      const paint = (key, tex) => {
+        uses.add(key)
+        return colored ? `\\textcolor{${tintOf(key)}}{${tex}}` : tex
+      }
+      const d = C.explain(selected, { P, f, state, controls }, paint)
+      uses.add(selected)
+      title.textContent = d.title
+      intro.textContent = d.intro
+      lines(literal, d.literal)
+      lines(numeric, d.numeric)
+      note.textContent = d.note ?? ""
+      note.hidden = !d.note
+      renderTerms(d.terms)
+    }
+    active = uses
+    // la part d'une force se retrouve dans la valeur totale affichée
+    if ([...uses].some((k) => FAMILY[k] === "air")) active.add("air")
+    if ([...uses].some((k) => FAMILY[k] === "water")) active.add("water")
+    for (const k of Object.keys(C.QUANTITIES)) {
+      values.tint(k, highlight(k))
+      sliders[k]?.tint(highlight(k))
+    }
+  }
+  function renderTerms(list) {
+    const signature = selected + list.map((t) => t.tex).join()
+    if (terms.dataset.signature !== signature) {
+      terms.dataset.signature = signature
+      terms.replaceChildren(
+        ...list.map((t) => {
+          const cells = [
+            kit.el("span", { className: "sim-symbol" }),
+            kit.el("span", {}, t.label),
+            kit.el("strong"),
+          ]
+          // une grandeur calculée mène à son propre détail ; un réglage ou une constante, non
+          const linked = t.key && t.key !== selected && !(t.key in sliders)
+          return linked
+            ? kit.el("button", { type: "button", onclick: () => select(t.key) }, ...cells)
+            : kit.el("div", {}, ...cells)
+        }),
+      )
+    }
+    list.forEach((t, i) => {
+      const row = terms.children[i]
+      write(row.children[0], t.tex)
+      if (row.children[2].textContent !== t.value) row.children[2].textContent = t.value
+      row.children[2].style.color = (colored && t.key && tintOf(t.key)) || ""
+    })
+  }
+
+  /* ───── Aide au réglage ───── */
+  const help = kit.el("div", { className: "sim-help", hidden: true })
+  const helpButton = kit.button("?", () => {
+    help.hidden = !help.hidden
+    helpButton.setAttribute("aria-expanded", String(!help.hidden))
+    renderHelp()
+  })
+  helpButton.className = "sim-round"
+  helpButton.setAttribute("aria-label", "Comment bien régler dans cette configuration ?")
+  helpButton.setAttribute("aria-expanded", "false")
+  let helpTimer
+  function renderHelp() {
+    if (help.hidden) return
+    const { title, tips } = C.advise({ P, controls })
+    help.replaceChildren(
+      kit.el("strong", {}, title),
+      ...tips.map(([name, text]) => kit.el("p", {}, kit.el("strong", {}, `${name} : `), text)),
+    )
+  }
+  /** À appeler quand un réglage change. */
+  function changed() {
+    badge.textContent = P.pointOfSail(controls.twa)
+    clearTimeout(helpTimer)
+    if (!help.hidden) helpTimer = setTimeout(renderHelp, 200)
+  }
+
+  const left = kit.el("div", { className: "sim-left" }, stage, values.node, hint, detail)
   const panel = kit.el(
     "div",
     { className: "sim-panel" },
@@ -327,8 +525,10 @@ export default async function ({ root, params, load }) {
       "div",
       { className: "sim-row" },
       kit.button("Régler au mieux", () => apply({})),
+      helpButton,
       pause,
     ),
+    help,
     sliders.wind.node,
     sliders.keel.node,
     rear.node,
@@ -430,7 +630,7 @@ export default async function ({ root, params, load }) {
     const biggest = Math.max(Math.hypot(...f.air), Math.hypot(...f.water), 1)
     return (0.36 * Math.min(W, H) * (1 - Math.exp(-biggest / 550))) / biggest
   }
-  const newtons = (v) => `${Math.round(Math.hypot(...v) / 10) * 10} N`
+  const newtons = (v) => `${C.number(Math.hypot(...v))} N`
 
   function drawForce(ctx, at, total, flow, names, color, c) {
     const k = forceScale() / scale
@@ -449,6 +649,7 @@ export default async function ({ root, params, load }) {
           dx: dx / l,
           name,
           vector,
+          key: options.key,
         })
     }
     if (split !== "aucune") {
@@ -476,10 +677,10 @@ export default async function ({ root, params, load }) {
         ctx.stroke()
       }
       ctx.setLineDash([])
-      add(a, names[split][0], { width: 2 })
-      add(b, names[split][1], { width: 2 })
+      add(a, names[split][0], { width: 2, key: names.keys[split][0] })
+      add(b, names[split][1], { width: 2, key: names.keys[split][1] })
     }
-    add(total, split === "aucune" ? names.total : "", { width: 4.5 })
+    add(total, split === "aucune" ? names.total : "", { width: 4.5, key: names.keys.total })
     ctx.fillStyle = color
     ctx.beginPath()
     ctx.arc(ox, oy, 4, 0, 7)
@@ -489,9 +690,11 @@ export default async function ({ root, params, load }) {
 
   function drawLabels(ctx, labels) {
     const { background, font } = look.colors
-    // la place du triangle des vents est réservée
-    const placed =
-      view === "ensemble" ? [20, 58, 96].map((y) => ({ x: 0, y, w: W < 480 ? 112 : 150 })) : []
+    // places réservées : l'allure en haut à droite, le triangle des vents en haut à gauche
+    const placed = [{ x: W - 140, y: 20, w: 140, fixed: true }]
+    if (view === "ensemble")
+      for (const y of [20, 58, 96]) placed.push({ x: 0, y, w: W < 480 ? 112 : 150, fixed: true })
+    hotspots = []
     for (const l of labels) {
       const lines = [l.name, newtons(l.vector)]
       ctx.font = `600 14px ${font}`
@@ -506,9 +709,10 @@ export default async function ({ root, params, load }) {
           (p) => x < p.x + p.w + 6 && x + w + 6 > p.x && Math.abs(y - p.y) < 38,
         )
         if (!hit) break
-        y = hit.y + (y >= hit.y || hit.x === 0 ? 38 : -38)
+        y = hit.y + (y >= hit.y || hit.fixed ? 38 : -38)
       }
       placed.push({ x, y, w })
+      hotspots.push({ x, y, w, h: 28, key: l.key })
       lines.forEach((s, i) =>
         kit.text(ctx, s, x, y + i * 17, {
           color: l.color,
@@ -529,18 +733,19 @@ export default async function ({ root, params, load }) {
     const boat = dir(-state.V, state.U)
     const ax = W < 480 ? 58 : 84
     const ay = 34
-    kit.arrow(ctx, ax, ay, ...t, { color: muted, width: 2 })
-    kit.arrow(ctx, ax + t[0], ay + t[1], ...boat, { color: c.sea, width: 2 })
-    kit.arrow(ctx, ax, ay, t[0] + boat[0], t[1] + boat[1], { color: text, width: 3 })
+    kit.arrow(ctx, ax, ay, ...t, { color: highlight("wind") ?? muted, width: 2 })
+    kit.arrow(ctx, ax + t[0], ay + t[1], ...boat, { color: highlight("speed") ?? c.sea, width: 2 })
+    kit.arrow(ctx, ax, ay, t[0] + boat[0], t[1] + boat[1], {
+      color: highlight("apparent") ?? text,
+      width: 3,
+    })
     const label = (s, x, y, color, align) =>
       kit.text(ctx, s, x, y, { color, halo: background, font, size: 13, align })
-    label("vent réel", 12, 16, muted)
-    label(
-      "vent apparent",
-      Math.max(12, ax + boat[0] - 40),
-      ay + t[1] + Math.max(0, boat[1]) + 18,
-      text,
-    )
+    label("vent réel", 12, 16, highlight("wind") ?? muted)
+    const x = Math.max(12, ax + boat[0] - 40)
+    const y = ay + t[1] + Math.max(0, boat[1]) + 18
+    label("vent apparent", x, y, highlight("apparent") ?? text)
+    hotspots.push({ x, y, w: 90, h: 12, key: "apparent" })
   }
 
   function draw() {
@@ -627,6 +832,7 @@ export default async function ({ root, params, load }) {
             total: "Force du vent",
             bateau: ["Fait avancer", "Pousse de côté"],
             flux: ["Portance", "Traînée"],
+            keys: { total: "air", bateau: ["drive", "side"], flux: ["lift", "drag"] },
           },
           c.wind,
           c,
@@ -643,6 +849,11 @@ export default async function ({ root, params, load }) {
             total: "Force de l'eau",
             bateau: ["Freine", "Retient de côté"],
             flux: ["Portance (dérive)", "Traînée"],
+            keys: {
+              total: "water",
+              bateau: ["brake", "hold"],
+              flux: ["waterLift", "waterDrag"],
+            },
           },
           c.water,
           c,
@@ -741,21 +952,19 @@ export default async function ({ root, params, load }) {
     if (animation?.playing && clock - lastShown < 0.15) return
     lastShown = clock
     const one = (v) => (Math.abs(v) < 0.05 ? 0 : v).toFixed(1).replace(".", ",").replace("-", "−")
-    const sail =
-      f.sailFill < 0.7
-        ? "faseye"
-        : f.sailAttached > 0.6
-          ? "bien gonflée"
-          : f.awa > 100 * DEG
-            ? "poussée"
-            : "décroche"
     values.set({
       speed: `${one(state.V / KNOT)} nd`,
       vmg: `${one(f.vmg / KNOT)} nd`,
       leeway: `${Math.round(f.leeway / DEG)}°`,
       heel: `${Math.round(Math.abs(state.phi) / DEG)}°`,
-      sail,
+      sail: C.sailState(f, DEG),
+      apparent: `${one(f.windApp / KNOT)} nd`,
+      awa: `${Math.round(f.awa / DEG)}°`,
+      alpha: `${Math.round(f.alpha / DEG)}°`,
+      air: `${C.number(Math.hypot(...f.air))} N`,
+      water: `${C.number(Math.hypot(...f.water))} N`,
     })
+    if (selected) renderDetail()
   }
 
   let animation
@@ -766,6 +975,7 @@ export default async function ({ root, params, load }) {
     sailFoil.step()
     keelFoil.step()
   }
+  changed()
   animation = kit.loop(stage, frame)
   if (!animation.playing) pause.textContent = "Lancer"
 

@@ -19,7 +19,7 @@ export function el(tag, props = {}, ...children) {
   return node
 }
 
-/** Curseur avec sa valeur affichée. */
+/** Curseur avec sa valeur affichée ; tint(couleur) le colore, tint(null) lui rend son aspect normal. */
 export function slider({ label, min, max, step = 1, value, format = String, onInput }) {
   const output = el("output")
   const input = el("input", { type: "range" })
@@ -33,13 +33,26 @@ export function slider({ label, min, max, step = 1, value, format = String, onIn
     onInput(+input.value)
   })
   show()
+  const node = el("label", { className: "sim-slider" }, el("span", {}, label), output, input)
   return {
-    node: el("label", { className: "sim-slider" }, el("span", {}, label), output, input),
+    node,
     set(v) {
       input.value = v
       show()
     },
+    tint: (color) => tint(node, color),
   }
+}
+
+const tint = (node, color) =>
+  color ? node.style.setProperty("--tint", color) : node.style.removeProperty("--tint")
+
+/** Interrupteur. */
+export function toggle(text, checked, onChange) {
+  const input = el("input", { type: "checkbox", checked })
+  input.setAttribute("role", "switch")
+  input.addEventListener("change", () => onChange(input.checked))
+  return el("label", { className: "sim-switch" }, input, el("span", {}, text))
 }
 
 /** Groupe de boutons dont un seul est actif. */
@@ -58,20 +71,52 @@ export function choice({ label, options, value, onChange }) {
 
 export const button = (text, onclick) => el("button", { type: "button", onclick }, text)
 
-/** Liste de mesures ; `set({ clé: texte })` ne touche au DOM que si la valeur change. */
-export function readouts(items) {
-  const cells = Object.fromEntries(items.map(([key]) => [key, el("dd")]))
-  const node = el(
-    "dl",
-    { className: "sim-readouts" },
-    ...items.map(([key, label]) => el("div", {}, el("dt", {}, label), cells[key])),
-  )
+/** Mesures cliquables ; `set({ clé: texte })` ne touche au DOM que si la valeur change. */
+export function readouts(items, onSelect) {
+  const cells = {}
+  const values = {}
+  for (const [key, label] of items) {
+    values[key] = el("strong")
+    cells[key] = el(
+      "button",
+      { type: "button", className: "sim-value", onclick: () => onSelect(key) },
+      el("span", {}, label),
+      values[key],
+    )
+    cells[key].setAttribute("aria-pressed", "false")
+  }
   return {
-    node,
-    set(values) {
-      for (const [k, v] of Object.entries(values))
-        if (cells[k].textContent !== v) cells[k].textContent = v
+    node: el("div", { className: "sim-readouts" }, ...Object.values(cells)),
+    set(next) {
+      for (const [k, v] of Object.entries(next))
+        if (values[k].textContent !== v) values[k].textContent = v
     },
+    select(key) {
+      for (const k in cells) cells[k].setAttribute("aria-pressed", String(k === key))
+    },
+    tint: (key, color) => cells[key] && tint(cells[key], color),
+  }
+}
+
+/**
+ * Formules en TeX. KaTeX n'est chargé qu'au premier besoin, dans la même version que la feuille de style du site.
+ * Renvoie une fonction (élément, tex, grand format) qui ne redessine que si la formule a changé.
+ */
+let katex
+export async function formulas() {
+  katex ??= import("https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.mjs").catch((e) => {
+    katex = undefined
+    throw e
+  })
+  const { default: k } = await katex
+  return (node, tex, displayMode = false) => {
+    if (node.dataset.tex === tex) return
+    node.dataset.tex = tex
+    k.render(tex.replaceAll("°", "^\\circ "), node, {
+      displayMode,
+      throwOnError: false,
+      strict: false,
+    })
   }
 }
 

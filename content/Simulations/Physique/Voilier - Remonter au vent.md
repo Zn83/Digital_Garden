@@ -15,6 +15,8 @@ cap: 45
 
 Le bateau reste au centre de l'image : on voit l'air et l'eau défiler comme si on était à bord. Le vent réel vient du haut.
 
+Chaque résultat peut s'ouvrir : cliquez sur une valeur, ou sur une force dans l'image, pour voir sa formule puis le calcul avec les valeurs du moment. Le bouton « ? » explique comment bien régler le bateau à l'allure choisie.
+
 ## La voile est une aile
 
 L'air qui contourne la voile accélère du côté bombé et ralentit de l'autre. Cette différence de vitesse crée une différence de pression, donc une force. Dans la vue « Air sur la voile », l'orange marque l'air rapide et le bleu l'air lent.
