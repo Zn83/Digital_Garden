@@ -13,9 +13,9 @@ vent: 12
 cap: 45
 ```
 
-Le bateau reste au centre de l'image : on voit l'air et l'eau défiler comme si on était à bord. Le vent réel vient du haut.
+Le bateau reste au centre de l'image : on voit l'air et l'eau défiler comme si on était à bord. Le vent réel vient du haut. Les bouées rouges, elles, sont ancrées : si elles défilent, c'est que le bateau avance.
 
-Chaque résultat peut s'ouvrir : cliquez sur une valeur, ou sur une force dans l'image, pour voir sa formule puis le calcul avec les valeurs du moment. Le bouton « ? » explique comment bien régler le bateau à l'allure choisie.
+Chaque résultat peut s'ouvrir : cliquez sur une valeur, ou sur une force dans l'image, pour la repérer sur le bateau, voir sa formule puis le calcul avec les valeurs du moment. Le bouton « ? » explique comment bien régler le bateau à l'allure choisie.
 
 ## La voile est une aile
 
@@ -58,7 +58,28 @@ $$
 
 Avec le découpage « Avancer / côté », on lit les deux équilibres séparément. Vers l'avant, la poussée compense la résistance de l'eau : c'est ce qui fixe la **vitesse**. Sur le côté, la dérive compense la voile : c'est ce qui fixe le **glissement**.
 
-Mais ces deux forces ne s'appliquent pas à la même hauteur : la voile tire en haut, la dérive retient en bas. Le bateau **gîte** jusqu'à ce que la stabilité de sa coque compense ce couple.
+### Si les forces s'annulent, pourquoi le bateau avance-t-il ?
+
+Parce qu'une force ne sert pas à entretenir une vitesse : elle sert à la **changer**. C'est la deuxième loi de Newton, ici vers l'avant :
+
+$$
+m\,\frac{dV}{dt} = F_{\text{avancer}} - F_{\text{freiner}}
+$$
+
+Si la différence est nulle, la vitesse ne change plus. Elle ne tombe pas à zéro. Une voiture à vitesse constante sur l'autoroute est dans le même cas : son moteur pousse exactement autant que l'air et la route la freinent.
+
+Au départ, l'eau ne freine presque pas et le bateau accélère. Mais plus il va vite, plus elle freine. La vitesse se stabilise quand les deux forces se rejoignent.
+
+De côté, c'est pareil. La dérive ne retient le bateau **que s'il glisse** : sans glissement, l'eau l'aborde droit devant et ne crée aucune portance. Le bateau dérive donc toujours un peu, à vitesse constante, juste assez pour que l'eau retienne autant que le vent pousse.
+
+> [!example] À essayer
+> Lancez « Départ arrêté ». Les courbes « Fait avancer » et « Freine » se rejoignent en une vingtaine de secondes, et la vitesse se stabilise vers 5 nœuds. Passez ensuite sur « De côté » : le glissement diminue, mais ne disparaît pas.
+
+Vers 9 secondes, la force de l'eau fait un bond. Jusque-là, le bateau glissait trop de travers et la dérive décrochait. Dès qu'il va assez vite, elle accroche l'eau et transforme un instant le glissement en poussée vers l'avant.
+
+### Pourquoi le bateau penche
+
+Les forces de la voile et de la dérive ne s'appliquent pas à la même hauteur : la voile tire en haut, la dérive retient en bas. Le bateau **gîte** jusqu'à ce que la stabilité de sa coque compense ce couple.
 
 ## Le vent que ressent le bateau
 

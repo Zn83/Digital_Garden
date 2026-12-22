@@ -18,6 +18,7 @@
     aspect-ratio: 4 / 3;
     border-radius: 10px;
     overflow: hidden;
+    scroll-margin-top: 1rem;
     background: var(--sim-water);
 
     canvas {
@@ -208,6 +209,25 @@
       max-width: 70ch;
     }
   }
+  .sim-chart {
+    display: block;
+    width: 100%;
+    height: 13.5rem;
+    margin: 0.9rem 0 0;
+    border-radius: 0;
+  }
+  .sim-follow legend {
+    display: none;
+  }
+  .sim-follow .sim-group {
+    margin-top: 0.6rem;
+  }
+  .sim-detail > .sim-balance {
+    font-size: 1.3rem;
+    font-weight: $semiBoldWeight;
+    font-variant-numeric: tabular-nums;
+    color: var(--dark);
+  }
   .sim-detail-head {
     display: flex;
     flex-wrap: wrap;
@@ -295,6 +315,9 @@
       text-align: left;
       color: var(--darkgray);
     }
+    > button[aria-pressed="true"] {
+      background: var(--light);
+    }
     > button > span:nth-child(2) {
       text-decoration: underline;
       text-underline-offset: 0.2em;
@@ -335,6 +358,9 @@
     }
     .sim-readouts {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .sim-chart {
+      height: 25rem;
     }
   }
 }

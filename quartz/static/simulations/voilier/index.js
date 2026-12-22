@@ -13,11 +13,12 @@ const TEXT = {
 }
 
 export default async function ({ root, params, load }) {
-  const [kit, P, C, { ThinFoil }] = await Promise.all([
+  const [kit, P, C, { ThinFoil }, { timeChart }] = await Promise.all([
     load("lib/kit.js"),
     load("voilier/physique.js"),
     load("voilier/calculs.js"),
     load("lib/tourbillons.js"),
+    load("lib/graphique.js"),
   ])
   const { DEG, KNOT, BOAT } = P
   const num = (key, fallback) =>
@@ -199,6 +200,55 @@ export default async function ({ root, params, load }) {
     deep.resize(view === "eau" ? 800 * area : 0)
   }
 
+  /* ───── Repères fixes : ils montrent que le bateau se déplace, même quand les forces s'annulent ───── */
+  const position = { x: 0, y: 0 } // du bateau, en mètres, axes de l'écran
+  let track = [] // points déposés à intervalles réguliers
+  let sinceDrop = 0
+  /** Vitesse du bateau sur l'eau, en m/s, axes de l'écran. */
+  const velocity = () => [
+    (state.V * fx - state.U * px) / scale,
+    (state.V * fy - state.U * py) / scale,
+  ]
+  function travel(t, dt) {
+    const [vx, vy] = velocity()
+    position.x += vx * t
+    position.y += vy * t
+    sinceDrop += dt
+    if (sinceDrop < 0.4) return
+    sinceDrop = 0
+    track.push({ ...position })
+    if (track.length > 40) track.shift()
+  }
+  const BUOYS = 7 // écart moyen, en mètres
+  function drawMarks(ctx, c) {
+    const place = (x, y) => [
+      sx(0, 0) + (x - position.x) * scale,
+      sy(0, 0) + (y - position.y) * scale,
+    ]
+    ctx.fillStyle = c.track
+    for (const t of track) {
+      ctx.beginPath()
+      ctx.arc(...place(t.x, t.y), 3, 0, 7)
+      ctx.fill()
+    }
+    const reach = [W, H].map((size) => Math.ceil(size / 2 / scale / BUOYS) + 1)
+    const [cx, cy] = [Math.round(position.x / BUOYS), Math.round(position.y / BUOYS)]
+    for (let i = cx - reach[0]; i <= cx + reach[0]; i++)
+      for (let j = cy - reach[1]; j <= cy + reach[1]; j++) {
+        // décalage pseudo-aléatoire, toujours le même pour une bouée donnée
+        const h = Math.abs(Math.sin(i * 127.1 + j * 311.7) * 43758.5)
+        const [x, y] = place((i + (h % 0.6) - 0.3) * BUOYS, (j + ((h * 7) % 0.6) - 0.3) * BUOYS)
+        if (x < -10 || x > W + 10 || y < -10 || y > H + 10) continue
+        ctx.beginPath()
+        ctx.arc(x, y, 6, 0, 7)
+        ctx.fillStyle = c.buoy
+        ctx.fill()
+        ctx.lineWidth = 2
+        ctx.strokeStyle = "#fff"
+        ctx.stroke()
+      }
+  }
+
   /* ───── Interface ───── */
   const stage = kit.el("div", { className: "sim-stage" })
   const main = kit.canvas(
@@ -249,6 +299,7 @@ export default async function ({ root, params, load }) {
     f = P.forces(state, controls)
     boom = f.boom
     aim(1)
+    record(0.1)
     for (let i = 0; i < 160; i++) stepFoils()
     for (let i = 0; i < TRAIL; i++) moveParticles(0.016)
   }
@@ -314,13 +365,16 @@ export default async function ({ root, params, load }) {
     options: TEXT.views,
     value: view,
     onChange: (v) => {
-      view = v
-      aim(1) // cadrage immédiat, pour répartir les particules dans la nouvelle vue
-      for (const p of [air, surface, deep]) p.count = 0
-      populate()
+      frameView(v)
       settled()
     },
   })
+  function frameView(v) {
+    view = v
+    aim(1) // cadrage immédiat, pour répartir les particules dans la nouvelle vue
+    for (const p of [air, surface, deep]) p.count = 0
+    populate()
+  }
   const splits = kit.choice({
     label: "Forces",
     options: TEXT.splits,
@@ -348,7 +402,7 @@ export default async function ({ root, params, load }) {
   const hint = kit.el(
     "p",
     { className: "sim-hint" },
-    "Cliquez sur une valeur, ou sur une force dans l'image, pour voir son calcul.",
+    "Cliquez sur une valeur, ou sur une force dans l'image, pour la repérer sur le bateau et voir son calcul.",
   )
 
   /* ───── Détail d'un calcul ───── */
@@ -409,8 +463,44 @@ export default async function ({ root, params, load }) {
   /** Couleur d'une grandeur dans l'interface : seulement si elle figure dans la formule affichée. */
   const highlight = (key) => (selected && colored && active.has(key) ? tintOf(key) : null)
 
+  /* La grandeur mise en valeur sur l'image : un réglage choisi dans le lexique, sinon la valeur cliquée. */
+  let pinned = null
+  const FORCES = {
+    aucune: ["air", "water"],
+    bateau: ["air", "water", "drive", "side", "brake", "hold"],
+    flux: ["air", "water", "lift", "drag", "waterLift", "waterDrag"],
+  }
+  const isForce = (key) => FORCES.bateau.includes(key) || FORCES.flux.includes(key)
+  const spotlight = () =>
+    pinned ?? selected ?? (follow.hidden ? null : axis === "avant" ? "speed" : "leeway")
+  /** Passe à la vue et au découpage où la grandeur est visible. */
+  function reveal(key) {
+    const family = FAMILY[key] ?? key
+    const zoom = {
+      air: family === "air" || ["alpha", "sail", "sheet"].includes(key),
+      eau: family === "water" || key === "keel",
+    }
+    if (view !== "ensemble" && !zoom[view]) {
+      frameView("ensemble")
+      views.set(view)
+    }
+    if (isForce(key) && !FORCES[split].includes(key)) {
+      split = FORCES.bateau.includes(key) ? "bateau" : "flux"
+      splits.set(split)
+    }
+  }
+  function pin(key) {
+    pinned = key === pinned ? null : key
+    if (pinned) reveal(pinned)
+    renderDetail()
+    draw()
+  }
+
   async function select(key) {
     selected = key === selected ? null : key
+    pinned = null
+    if (selected) reveal(selected)
+    draw()
     values.select(selected)
     detail.hidden = !selected
     if (selected && !write) {
@@ -471,19 +561,187 @@ export default async function ({ root, params, load }) {
             kit.el("span", {}, t.label),
             kit.el("strong"),
           ]
-          // une grandeur calculée mène à son propre détail ; un réglage ou une constante, non
-          const linked = t.key && t.key !== selected && !(t.key in sliders)
-          return linked
-            ? kit.el("button", { type: "button", onclick: () => select(t.key) }, ...cells)
-            : kit.el("div", {}, ...cells)
+          // une grandeur calculée mène à son propre détail, un réglage se repère sur l'image
+          if (!t.key || t.key === selected) return kit.el("div", {}, ...cells)
+          const go = () => (t.key in sliders ? pin(t.key) : select(t.key))
+          return kit.el("button", { type: "button", onclick: go }, ...cells)
         }),
       )
     }
     list.forEach((t, i) => {
       const row = terms.children[i]
+      if (t.key in sliders) row.setAttribute("aria-pressed", String(t.key === pinned))
       write(row.children[0], t.tex)
       if (row.children[2].textContent !== t.value) row.children[2].textContent = t.value
       row.children[2].style.color = (colored && t.key && tintOf(t.key)) || ""
+    })
+  }
+
+  /* ───── Suivi dans le temps ───── */
+  let axis = "avant"
+  let history = [] // [temps, avance, freine, côté, retient, vitesse, glissement]
+  let elapsed = 0
+  let distance = 0
+  let pointed = null
+  const SPAN = 30 // secondes affichées
+  const follow = kit.el("section", { className: "sim-detail sim-follow", hidden: true })
+  follow.setAttribute("aria-label", "Forces et vitesse au fil du temps")
+  const balance = kit.el("p", { className: "sim-balance" })
+  const verdict = kit.el("p")
+  const axes = kit.choice({
+    label: "Suivre",
+    options: [
+      ["avant", "Vers l'avant"],
+      ["cote", "De côté"],
+    ],
+    value: axis,
+    onChange: (v) => ((axis = v), draw()),
+  })
+  const chart = kit.canvas("sim-chart", "Courbes des forces et de la vitesse", () => draw())
+  let plots = []
+  chart.node.addEventListener("pointermove", (e) => {
+    const box = chart.node.getBoundingClientRect()
+    const x = e.clientX - box.left
+    const y = e.clientY - box.top
+    const p = plots.find((p) => x >= p.left && x <= p.right && y >= p.top && y <= p.bottom)
+    pointed = p ? p.t0 + ((x - p.left) / (p.right - p.left)) * SPAN : null
+    if (!animation.playing) draw()
+  })
+  chart.node.addEventListener("pointerleave", () => {
+    pointed = null
+    if (!animation.playing) draw()
+  })
+  follow.append(
+    kit.el(
+      "div",
+      { className: "sim-detail-head" },
+      kit.el("h3", {}, "Depuis le départ"),
+      kit.button("Repartir de l'arrêt", () => launch()),
+      kit.button("Fermer", () => {
+        follow.hidden = true
+        draw()
+      }),
+    ),
+    axes.node,
+    balance,
+    verdict,
+    chart.node,
+    kit.el(
+      "p",
+      { className: "sim-hint" },
+      "Les bouées rouges sont ancrées : si elles défilent, le bateau avance. Il laisse un point derrière lui à intervalles réguliers. Des points de plus en plus espacés : il accélère. Également espacés : sa vitesse est constante.",
+    ),
+  )
+
+  function record(dt) {
+    if (follow.hidden) return
+    elapsed += dt
+    distance += f.speed * dt
+    if (history.length && elapsed - history.at(-1)[0] < 0.1) return
+    history.push([
+      elapsed,
+      f.air[0],
+      -f.water[0],
+      -f.air[1],
+      f.water[1],
+      state.V / KNOT,
+      state.U / KNOT,
+    ])
+    while (history[0][0] < elapsed - SPAN - 1) history.shift()
+  }
+  /** Lâche le bateau à l'arrêt, au près. */
+  function launch() {
+    if (!animation.playing) pause.click()
+    if (selected) select(null)
+    pinned = null
+    frameView("ensemble")
+    views.set(view)
+    split = "bateau"
+    splits.set(split)
+    follow.hidden = false
+    apply({ wind: 12 * KNOT, twa: 45 * DEG, keel: 1 })
+    state = { V: 0, U: 0, phi: 0 }
+    f = P.forces(state, controls)
+    history = []
+    track = []
+    elapsed = distance = 0
+    record(0)
+    stage.scrollIntoView({ block: "start", behavior: "smooth" })
+  }
+
+  function renderFollow(c) {
+    if (follow.hidden) return
+    const forward = axis === "avant"
+    const [push, hold] = forward ? [f.air[0], -f.water[0]] : [-f.air[1], f.water[1]]
+    const rest = push - hold
+    const even = Math.abs(rest) < Math.max(4, 0.01 * Math.abs(push))
+    const n = (v) => C.number(v)
+    const [a, b] = forward ? ["Fait avancer", "Freine"] : ["Pousse de côté", "Retient de côté"]
+    const say = (node, string) => {
+      if (node.textContent !== string) node.textContent = string
+    }
+    say(
+      balance,
+      `${n(push)} N − ${hold < -0.5 ? `(${n(hold)})` : n(hold)} N = ${even ? "0" : n(rest)} N`,
+    )
+    const v = (forward ? state.V : state.U) / KNOT
+    const speed = `${C.number(Math.abs(v), 1)}\u00a0nd`
+    const far = `${C.number(distance)}\u00a0m parcourus.`
+    let sentence
+    if (forward) {
+      if (even && Math.abs(v) < 0.1) sentence = "Les forces s'annulent et le bateau est immobile."
+      else if (even)
+        sentence = `Les forces s'annulent : la vitesse ne change plus. Le bateau continue ${v < 0 ? "de reculer" : "d'avancer"} à ${speed}.`
+      else if (hold < -10 && v >= 0)
+        sentence =
+          "La dérive accroche l'eau : elle transforme le glissement en poussée vers l'avant. Le bateau accélère d'un coup."
+      else if (rest > 0 === v >= 0 || Math.abs(v) < 0.05)
+        sentence = `Il reste une force ${rest > 0 ? "vers l'avant" : "vers l'arrière"} : le bateau accélère.`
+      else sentence = "L'eau freine plus que le vent ne pousse : le bateau ralentit."
+    } else if (even)
+      sentence = `Les forces s'annulent : le glissement ne grandit plus, mais il ne disparaît pas. Le bateau dérive toujours à ${speed}.`
+    else if (rest > 0)
+      sentence = "Le vent pousse plus que l'eau ne retient : le bateau glisse de plus en plus vite."
+    else sentence = "L'eau retient plus que le vent ne pousse : le glissement diminue."
+    say(verdict, `${sentence} ${far}`)
+
+    const { ctx, node } = chart
+    const [w, h] = [node.clientWidth, node.clientHeight]
+    if (!w) return
+    ctx.clearRect(0, 0, w, h)
+    const stacked = w < 520
+    const gap = 24
+    const size = stacked ? [w, (h - gap) / 2] : [(w - gap) / 2, h]
+    const t0 = Math.max(0, elapsed - SPAN)
+    const draws = [
+      {
+        title: "Forces, en newtons",
+        minMax: 100,
+        series: [
+          { name: a, color: c.wind, at: forward ? 1 : 3 },
+          { name: b, color: c.water, at: forward ? 2 : 4 },
+        ],
+        format: (v) => C.number(v),
+      },
+      {
+        title: forward ? "Vitesse, en nœuds" : "Vitesse de glissement, en nœuds",
+        minMax: 1,
+        series: [{ color: tintOf(forward ? "speed" : "leeway"), at: forward ? 5 : 6 }],
+        format: (v, precise) => C.number(v, precise || v % 1 ? 1 : 0),
+      },
+    ]
+    plots = draws.map((d, i) => {
+      const box = {
+        x: stacked ? 0 : i * (size[0] + gap),
+        y: stacked ? i * (size[1] + gap) : 0,
+        w: size[0],
+        h: size[1],
+      }
+      const area = timeChart(ctx, {
+        ...{ box, rows: history, range: [t0, t0 + SPAN], hover: pointed, colors: look.colors },
+        ...d,
+      })
+      return { ...area, top: box.y, bottom: box.y + box.h, t0 }
     })
   }
 
@@ -513,7 +771,7 @@ export default async function ({ root, params, load }) {
     if (!help.hidden) helpTimer = setTimeout(renderHelp, 200)
   }
 
-  const left = kit.el("div", { className: "sim-left" }, stage, values.node, hint, detail)
+  const left = kit.el("div", { className: "sim-left" }, stage, follow, values.node, hint, detail)
   const panel = kit.el(
     "div",
     { className: "sim-panel" },
@@ -540,6 +798,7 @@ export default async function ({ root, params, load }) {
     kit.el(
       "div",
       { className: "sim-row" },
+      kit.button("Départ arrêté", () => launch()),
       ...EXPERIMENTS.map(([label, next]) =>
         kit.button(label, () => apply({ wind: 12 * KNOT, ...next })),
       ),
@@ -574,11 +833,15 @@ export default async function ({ root, params, load }) {
     air.update(t, dt, f.windApp)
     surface.update(t, dt, f.speed)
     deep.update(t, dt, f.speed)
+    travel(t, dt)
   }
   function frame(dt) {
     clock += dt
-    P.step(state, controls, dt * 4) // le bateau réagit 4 fois plus vite qu'en vrai
+    // le bateau réagit 4 fois plus vite qu'en vrai, 2 fois quand on suit ses courbes
+    const pace = follow.hidden ? 4 : 2
+    P.step(state, controls, dt * pace)
     f = P.forces(state, controls)
+    record(dt * pace)
     const k = 1 - Math.exp(-dt * 7)
     boom += (f.boom - boom) * k
     aim(k)
@@ -610,6 +873,8 @@ export default async function ({ root, params, load }) {
           hull: "#2b353c",
           hullLine: "#8a9aa5",
           sail: "#f4f1ea",
+          track: "#cfe3ec",
+          buoy: "#e5484d",
           air: "rgba(235,238,240,0.5)",
           sea: "rgba(82,164,205,0.55)",
           speed: ["#3f62c9", "#5f93d6", "#9db4bd", "#f0b35a", "#ff7a3d"],
@@ -620,6 +885,8 @@ export default async function ({ root, params, load }) {
           hull: "#fdfdfc",
           hullLine: "#5d6d78",
           sail: "#23292e",
+          track: "#4c7f98",
+          buoy: "#d3353b",
           air: "rgba(60,72,80,0.42)",
           sea: "rgba(40,125,165,0.45)",
           speed: ["#2847a8", "#4f7fc4", "#8a9ca5", "#cf8420", "#c93d08"],
@@ -632,6 +899,14 @@ export default async function ({ root, params, load }) {
   }
   const newtons = (v) => `${C.number(Math.hypot(...v))} N`
 
+  /** La force choisie ressort, les autres s'effacent ; idem quand on montre un angle. */
+  function emphasis(key) {
+    const spot = spotlight()
+    if (!spot || ["speed", "leeway"].includes(spot)) return { alpha: 1, extra: 0 }
+    if (isForce(spot) && !FORCES[split].includes(spot)) return { alpha: 1, extra: 0 }
+    return key === spot ? { alpha: 1, extra: 2.5 } : { alpha: 0.25, extra: 0 }
+  }
+
   function drawForce(ctx, at, total, flow, names, color, c) {
     const k = forceScale() / scale
     const ox = sx(...at)
@@ -640,7 +915,15 @@ export default async function ({ root, params, load }) {
     const labels = []
     const add = (vector, name, options) => {
       const [dx, dy] = toScreen(vector)
-      if (!kit.arrow(ctx, ox, oy, dx, dy, { color, ...options })) return
+      const { alpha, extra } = emphasis(options.key)
+      ctx.globalAlpha = alpha
+      const drawn = kit.arrow(ctx, ox, oy, dx, dy, {
+        color,
+        ...options,
+        width: options.width + extra,
+      })
+      ctx.globalAlpha = 1
+      if (!drawn) return
       const l = Math.hypot(dx, dy)
       if (l > 16)
         labels.push({
@@ -650,6 +933,7 @@ export default async function ({ root, params, load }) {
           name,
           vector,
           key: options.key,
+          alpha,
         })
     }
     if (split !== "aucune") {
@@ -688,12 +972,13 @@ export default async function ({ root, params, load }) {
     return labels.filter((l) => l.name).map((l) => ({ ...l, color }))
   }
 
-  function drawLabels(ctx, labels) {
+  function drawLabels(ctx, labels, reserved) {
     const { background, font } = look.colors
     // places réservées : l'allure en haut à droite, le triangle des vents en haut à gauche
     const placed = [{ x: W - 140, y: 20, w: 140, fixed: true }]
     if (view === "ensemble")
       for (const y of [20, 58, 96]) placed.push({ x: 0, y, w: W < 480 ? 112 : 150, fixed: true })
+    placed.push(...reserved)
     hotspots = []
     for (const l of labels) {
       const lines = [l.name, newtons(l.vector)]
@@ -713,6 +998,7 @@ export default async function ({ root, params, load }) {
       }
       placed.push({ x, y, w })
       hotspots.push({ x, y, w, h: 28, key: l.key })
+      ctx.globalAlpha = l.alpha
       lines.forEach((s, i) =>
         kit.text(ctx, s, x, y + i * 17, {
           color: l.color,
@@ -721,6 +1007,7 @@ export default async function ({ root, params, load }) {
           weight: i ? 400 : 600,
         }),
       )
+      ctx.globalAlpha = 1
     }
   }
 
@@ -748,6 +1035,32 @@ export default async function ({ root, params, load }) {
     hotspots.push({ x, y, w: 90, h: 12, key: "apparent" })
   }
 
+  /** Profil symétrique de la dérive, vu de dessus. */
+  function keelShape() {
+    const half = (t) =>
+      0.62 *
+      (0.2969 * Math.sqrt(t) - 0.126 * t - 0.3516 * t * t + 0.2843 * t ** 3 - 0.1036 * t ** 4)
+    const pts = []
+    for (let i = 0; i <= 20; i++)
+      pts.push([KEEL_LE[0] - BOAT.keelChord * (i / 20), half(i / 20) * BOAT.keelChord])
+    return [...pts, ...pts.map(([x, y]) => [x, -y]).reverse()]
+  }
+  /** Ligne de la voile, qui bat quand elle faseye. */
+  function sailShape() {
+    const cb = Math.cos(boom)
+    const sb = Math.sin(boom)
+    const pts = []
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24
+      const n = sailFoil.line(t) + (1 - f.sailFill) * 0.03 * Math.sin(t * 13 - clock * 16) * t
+      pts.push([
+        MAST[0] + BOAT.sailChord * (-cb * t + sb * n),
+        MAST[1] + BOAT.sailChord * (-sb * t - cb * n),
+      ])
+    }
+    return pts
+  }
+
   function draw() {
     if (!W) return
     const { ctx } = main
@@ -755,7 +1068,10 @@ export default async function ({ root, params, load }) {
     ctx.clearRect(0, 0, W, H)
     const inHull = (x, y) => Math.abs(y) < halfBeam(x) * 0.97
 
-    if (view === "ensemble") surface.draw(ctx, [c.sea], 1.6, { hidden: inHull })
+    if (view === "ensemble") {
+      surface.draw(ctx, [c.sea], 1.6, { hidden: inHull })
+      drawMarks(ctx, c)
+    }
     if (view === "eau") deep.draw(ctx, c.speed, 1.7, { gain: 16 })
 
     trace(ctx, HULL, true)
@@ -773,13 +1089,7 @@ export default async function ({ root, params, load }) {
 
     // dérive : profil symétrique, visible à travers la coque
     if (controls.keel > 0 || view === "eau") {
-      const half = (t) =>
-        0.62 *
-        (0.2969 * Math.sqrt(t) - 0.126 * t - 0.3516 * t * t + 0.2843 * t ** 3 - 0.1036 * t ** 4)
-      const pts = []
-      for (let i = 0; i <= 20; i++)
-        pts.push([KEEL_LE[0] - BOAT.keelChord * (i / 20), half(i / 20) * BOAT.keelChord])
-      trace(ctx, [...pts, ...pts.map(([x, y]) => [x, -y]).reverse()], true)
+      trace(ctx, keelShape(), true)
       ctx.fillStyle = c.water
       ctx.globalAlpha = view === "eau" ? (controls.keel > 0 ? 1 : 0.25) : 0.25 + 0.5 * controls.keel
       ctx.fill()
@@ -791,20 +1101,7 @@ export default async function ({ root, params, load }) {
 
     // voile, bombée du côté sous le vent
     if (view !== "eau") {
-      const cb = Math.cos(boom)
-      const sb = Math.sin(boom)
-      const pts = []
-      for (let i = 0; i <= 24; i++) {
-        const t = i / 24
-        const camber = sailFoil.line(t)
-        const ripple = (1 - f.sailFill) * 0.03 * Math.sin(t * 13 - clock * 16) * t
-        const n = camber + ripple
-        pts.push([
-          MAST[0] + BOAT.sailChord * (-cb * t + sb * n),
-          MAST[1] + BOAT.sailChord * (-sb * t - cb * n),
-        ])
-      }
-      trace(ctx, pts)
+      trace(ctx, sailShape())
       ctx.strokeStyle = c.sail
       ctx.lineWidth = view === "air" ? 5 : 4
       ctx.lineCap = "round"
@@ -830,7 +1127,7 @@ export default async function ({ root, params, load }) {
           [-Math.cos(f.awa), -Math.sin(f.awa)],
           {
             total: "Force du vent",
-            bateau: ["Fait avancer", "Pousse de côté"],
+            bateau: [f.air[0] < 0 ? "Fait reculer" : "Fait avancer", "Pousse de côté"],
             flux: ["Portance", "Traînée"],
             keys: { total: "air", bateau: ["drive", "side"], flux: ["lift", "drag"] },
           },
@@ -847,7 +1144,10 @@ export default async function ({ root, params, load }) {
           [-state.V, state.U],
           {
             total: "Force de l'eau",
-            bateau: ["Freine", "Retient de côté"],
+            bateau: [
+              f.water[0] > 0 && state.V >= 0 ? "Pousse vers l'avant" : "Freine",
+              "Retient de côté",
+            ],
             flux: ["Portance (dérive)", "Traînée"],
             keys: {
               total: "water",
@@ -859,11 +1159,145 @@ export default async function ({ root, params, load }) {
           c,
         ),
       )
-    drawLabels(ctx, labels)
+    drawLabels(ctx, labels, drawSpotlight(ctx, c))
     if (view === "ensemble") drawWinds(ctx, c)
     else drawSpeedLegend(ctx, c)
     drawRear(c)
+    renderFollow(c)
     showValues()
+  }
+
+  /** Montre sur l'image la grandeur choisie. Renvoie la place prise par ses étiquettes. */
+  function drawSpotlight(ctx, c) {
+    const spot = spotlight()
+    if (!spot || isForce(spot)) return []
+    const color = tintOf(spot)
+    const { background, font } = look.colors
+    const reserved = []
+    const at = ([x, y], r, angle) => [x + r * Math.cos(angle), y + r * Math.sin(angle)]
+    const label = (string, x, y) => {
+      ctx.font = `600 15px ${font}`
+      const w = ctx.measureText(string).width
+      x = Math.min(W - w - 8, Math.max(8, x - w / 2))
+      y = Math.min(H - 14, Math.max(14, y))
+      kit.text(ctx, string, x, y, { color, halo: background, font, size: 15 })
+      reserved.push({ x, y, w })
+    }
+    const stroke = (points, width, dash = []) => {
+      trace(ctx, points)
+      ctx.strokeStyle = color
+      ctx.lineWidth = width
+      ctx.setLineDash(dash)
+      ctx.stroke()
+      ctx.setLineDash([])
+    }
+    /** Angle entre deux directions, vu depuis un point du bateau (angles comptés depuis l'étrave). */
+    const angle = (origin, r, from, to, string) => {
+      stroke([origin, at(origin, r * 1.15, from)], 1.5, [5, 5])
+      stroke([origin, at(origin, r * 1.15, to)], 1.5, [5, 5])
+      const arc = []
+      for (let i = 0; i <= 32; i++) arc.push(at(origin, r, from + ((to - from) * i) / 32))
+      // secteur plein, pour que l'angle se voie d'un coup d'œil
+      trace(ctx, [origin, ...arc], true)
+      ctx.fillStyle = color
+      ctx.globalAlpha = 0.16
+      ctx.fill()
+      ctx.globalAlpha = 1
+      stroke(arc, 3)
+      const p = at(origin, r + (30 + string.length * 2) / scale, (from + to) / 2)
+      label(string, sx(...p), sy(...p))
+    }
+    const incoming = (from, string) => {
+      const [a, b] = [at(MAST, 3.6, from), at(MAST, 0.5, from)]
+      const [x, y] = [sx(...a), sy(...a)]
+      kit.arrow(ctx, x, y, sx(...b) - x, sy(...b) - y, { color, width: 6 })
+      label(string, x, y - 16)
+    }
+    const degrees = (v) => `${Math.round(v / DEG)}°`
+    const knots = (v) => `${C.number(v / KNOT, 1)} nd`
+    // la flèche de vitesse part de l'étrave (de l'arrière si le bateau recule)
+    const motion = () => {
+      const bow = [((state.V < -0.05 ? -1 : 1) * BOAT.length) / 2, 0]
+      const k = (0.2 * Math.min(W, H)) / (8 * KNOT)
+      const [vx, vy] = velocity()
+      return { x: sx(...bow), y: sy(...bow), dx: vx * k, dy: vy * k, k }
+    }
+    const route = Math.atan2(-state.U, state.V)
+
+    if (spot === "speed") {
+      const m = motion()
+      kit.arrow(ctx, m.x, m.y, m.dx, m.dy, { color, width: 6 })
+      const l = Math.hypot(m.dx, m.dy) || 1
+      label(`Vitesse ${knots(state.V)}`, m.x + m.dx * (1 + 20 / l), m.y + m.dy + (m.dy / l) * 18)
+    }
+    if (spot === "vmg") {
+      // projection de la vitesse sur l'axe du vent, vertical à l'écran
+      const m = motion()
+      const k = 1.6
+      const speed = tintOf("speed")
+      kit.arrow(ctx, m.x, m.y, m.dx * k, m.dy * k, { color: speed, width: 3 })
+      ctx.setLineDash([4, 4])
+      ctx.strokeStyle = color
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.moveTo(m.x + m.dx * k, m.y + m.dy * k)
+      ctx.lineTo(m.x, m.y + m.dy * k)
+      ctx.stroke()
+      ctx.setLineDash([])
+      kit.arrow(ctx, m.x, m.y, 0, m.dy * k, { color, width: 6 })
+      label(`Gain ${knots(f.vmg)}`, m.x - 58, m.y + m.dy * k * 0.6)
+    }
+    if (spot === "leeway") {
+      const back = state.V < 0 ? Math.PI : 0
+      angle(
+        [0, 0],
+        4.1,
+        back,
+        back ? route + (route < 0 ? 2 * Math.PI : 0) : route,
+        `Glissement ${degrees(f.leeway)}`,
+      )
+    }
+    if (spot === "twa") angle([0, 0], 3.7, 0, controls.twa, `Cap ${degrees(controls.twa)}`)
+    if (spot === "awa") {
+      angle(MAST, 2.4, 0, f.awa, degrees(f.awa))
+      incoming(f.awa, "Vent apparent")
+    }
+    if (spot === "alpha") {
+      stroke([at(MAST, 2.4, f.awa), MAST], 1.5, [5, 5])
+      angle(MAST, 3, Math.PI + f.awa, Math.PI + boom, `Incidence ${degrees(f.alpha)}`)
+    }
+    if (spot === "sheet") angle(MAST, 3, Math.PI, Math.PI + boom, `Ouverture ${degrees(boom)}`)
+    if (spot === "apparent") incoming(f.awa, `Vent apparent ${knots(f.windApp)}`)
+    if (spot === "wind") incoming(controls.twa, `Vent réel ${knots(controls.wind)}`)
+    if (spot === "sail") {
+      stroke(sailShape(), 8)
+      const p = at(MAST, BOAT.sailChord + 0.5, Math.PI + boom)
+      label(`Voile ${C.sailState(f, DEG)}`, sx(...p), sy(...p))
+    }
+    if (spot === "keel") {
+      stroke(keelShape(), 3.5)
+      const p = [KEEL_LE[0] - BOAT.keelChord / 2, 0]
+      label(`Dérive ${Math.round(controls.keel * 100)} %`, sx(...p), sy(...p) - 28)
+    }
+    if (spot === "heel") {
+      const w = Math.min(230, W * 0.5)
+      const h = w * 0.72
+      const [x, y] = [W - w - 10, H - h - 10]
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.beginPath()
+      ctx.roundRect(0, 0, w, h, 8)
+      ctx.fillStyle = background
+      ctx.fill()
+      ctx.strokeStyle = color
+      ctx.lineWidth = 2
+      ctx.stroke()
+      ctx.clip()
+      paintRear(ctx, w, h, c)
+      ctx.restore()
+      for (let row = y; row < H; row += 30) reserved.push({ x, y: row, w })
+    }
+    return reserved
   }
 
   function drawSpeedLegend(ctx, c) {
@@ -882,8 +1316,18 @@ export default async function ({ root, params, load }) {
     const w = node.clientWidth
     const h = node.clientHeight
     if (!w) return
-    const { font, background, line } = look.colors
     ctx.clearRect(0, 0, w, h)
+    paintRear(ctx, w, h, c)
+    kit.text(ctx, "Vue de l'arrière", 0, 10, {
+      color: look.colors.muted,
+      halo: look.colors.background,
+      font: look.colors.font,
+      size: 14,
+      weight: 400,
+    })
+  }
+  function paintRear(ctx, w, h, c) {
+    const { font, background, line } = look.colors
     const m = h / 7.6 // pixels par mètre
     const cx = w / 2
     const cy = h * 0.76
@@ -938,12 +1382,32 @@ export default async function ({ root, params, load }) {
     const at = (d) => [cx - Math.sin(state.phi) * d * m, cy + Math.cos(state.phi) * d * m]
     kit.arrow(ctx, ...at(-2.6), -f.air[1] * k, 0, { color: c.wind, width: 3.5 })
     kit.arrow(ctx, ...at(0.7), -f.water[1] * k, 0, { color: c.water, width: 3.5 })
-    kit.text(ctx, "Vue de l'arrière", 0, 10, {
-      color: look.colors.muted,
-      halo: background,
-      font,
-      size: 14,
-      weight: 400,
+    if (spotlight() !== "heel") return
+    // angle entre la verticale et le mât
+    const color = tintOf("heel")
+    const r = 4.3 * m
+    ctx.strokeStyle = ctx.fillStyle = color
+    ctx.lineWidth = 1.5
+    ctx.setLineDash([4, 4])
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.lineTo(cx, cy - 5.4 * m)
+    ctx.stroke()
+    ctx.setLineDash([])
+    const arc = [cx, cy, r, -Math.PI / 2, -Math.PI / 2 + state.phi, state.phi < 0]
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.arc(...arc)
+    ctx.globalAlpha = 0.2
+    ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.arc(...arc)
+    ctx.stroke()
+    const degrees = `Gîte ${Math.round(Math.abs(state.phi) / DEG)}°`
+    kit.text(ctx, degrees, cx - 8, cy - 4.6 * m, {
+      ...{ color, halo: background, font, size: 14, align: "right" },
     })
   }
 
@@ -983,6 +1447,7 @@ export default async function ({ root, params, load }) {
     animation.stop()
     main.stop()
     rear.stop()
+    chart.stop()
     look.stop()
   }
 }
