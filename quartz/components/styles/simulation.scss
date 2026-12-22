@@ -31,6 +31,7 @@
     }
   }
   .sim-view {
+    container-type: inline-size;
     background: var(--light);
   }
   /* départ, lecture, curseur */
@@ -331,6 +332,9 @@
     margin: 0.9rem 0 0;
     border-radius: 0;
   }
+  .sim-follow {
+    container-type: inline-size;
+  }
   .sim-follow legend {
     display: none;
   }
@@ -444,6 +448,26 @@
     }
   }
 
+  /* selon la place réelle, pas la largeur de l'écran */
+  @container (max-width: 640px) {
+    .sim-timeline {
+      flex-wrap: wrap;
+      gap: 0 0.5rem;
+    }
+    .sim-track {
+      order: 1;
+      flex-basis: 100%;
+    }
+    .sim-clock {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  @container (max-width: 520px) {
+    .sim-chart {
+      height: 25rem;
+    }
+  }
   @media all and (max-width: 1000px) {
     .sim-layout {
       grid-template-columns: minmax(0, 1fr);
@@ -477,23 +501,8 @@
     .sim-view {
       top: 4.5rem;
     }
-    .sim-timeline {
-      flex-wrap: wrap;
-      gap: 0 0.5rem;
-    }
-    .sim-track {
-      order: 1;
-      flex-basis: 100%;
-    }
-    .sim-clock {
-      flex: 1;
-      min-width: 0;
-    }
     .sim-readouts {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .sim-chart {
-      height: 25rem;
     }
   }
 }
