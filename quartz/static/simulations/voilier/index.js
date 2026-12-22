@@ -13,12 +13,13 @@ const TEXT = {
 }
 
 export default async function ({ root, params, load }) {
-  const [kit, P, C, { ThinFoil }, { timeChart }] = await Promise.all([
+  const [kit, P, C, { ThinFoil }, { timeChart }, { createTape }] = await Promise.all([
     load("lib/kit.js"),
     load("voilier/physique.js"),
     load("voilier/calculs.js"),
     load("lib/tourbillons.js"),
     load("lib/graphique.js"),
+    load("voilier/parcours.js"),
   ])
   const { DEG, KNOT, BOAT } = P
   const num = (key, fallback) =>
@@ -201,38 +202,26 @@ export default async function ({ root, params, load }) {
   }
 
   /* ───── Repères fixes : ils montrent que le bateau se déplace, même quand les forces s'annulent ───── */
-  const position = { x: 0, y: 0 } // du bateau, en mètres, axes de l'écran
-  let track = [] // points déposés à intervalles réguliers
-  let sinceDrop = 0
+  const tape = createTape(P, controls)
+  tape.launch()
+  tape.seek(tape.end) // au chargement, le bateau est déjà lancé
+  let here = tape.now()
   /** Vitesse du bateau sur l'eau, en m/s, axes de l'écran. */
   const velocity = () => [
     (state.V * fx - state.U * px) / scale,
     (state.V * fy - state.U * py) / scale,
   ]
-  function travel(t, dt) {
-    const [vx, vy] = velocity()
-    position.x += vx * t
-    position.y += vy * t
-    sinceDrop += dt
-    if (sinceDrop < 0.4) return
-    sinceDrop = 0
-    track.push({ ...position })
-    if (track.length > 40) track.shift()
-  }
   const BUOYS = 7 // écart moyen, en mètres
   function drawMarks(ctx, c) {
-    const place = (x, y) => [
-      sx(0, 0) + (x - position.x) * scale,
-      sy(0, 0) + (y - position.y) * scale,
-    ]
+    const place = (x, y) => [sx(0, 0) + (x - here.x) * scale, sy(0, 0) + (y - here.y) * scale]
     ctx.fillStyle = c.track
-    for (const t of track) {
+    for (const t of tape.wake()) {
       ctx.beginPath()
       ctx.arc(...place(t.x, t.y), 3, 0, 7)
       ctx.fill()
     }
     const reach = [W, H].map((size) => Math.ceil(size / 2 / scale / BUOYS) + 1)
-    const [cx, cy] = [Math.round(position.x / BUOYS), Math.round(position.y / BUOYS)]
+    const [cx, cy] = [Math.round(here.x / BUOYS), Math.round(here.y / BUOYS)]
     for (let i = cx - reach[0]; i <= cx + reach[0]; i++)
       for (let j = cy - reach[1]; j <= cy + reach[1]; j++) {
         // décalage pseudo-aléatoire, toujours le même pour une bouée donnée
@@ -286,22 +275,39 @@ export default async function ({ root, params, load }) {
     draw()
   })
 
+  /** Un réglage a changé : la suite du parcours est recalculée. En pause, le temps reste arrêté. */
   const settled = () => {
+    tape.change()
+    showInstant()
     changed()
-    // en pause, on montre directement le nouvel équilibre
-    if (animation?.playing) return
-    settle()
-    renderDetail()
-    draw()
+    renderTimeline()
+    refresh()
   }
-  function settle() {
-    state = P.steady(controls, state, 40)
+  /** Se place à l'instant affiché du parcours, avec les réglages de ce moment-là. */
+  let shown = null
+  function showInstant() {
+    here = tape.now()
+    state = here.state
+    if (here.controls !== shown) {
+      shown = here.controls
+      Object.assign(controls, shown)
+      sliders.twa.set(controls.twa / DEG)
+      sliders.sheet.set(Math.round(controls.sheet / DEG))
+      sliders.wind.set(Math.round(controls.wind / KNOT))
+      sliders.keel.set(controls.keel * 100)
+      changed()
+    }
     f = P.forces(state, controls)
+  }
+  /** Image arrêtée : l'écoulement s'adapte d'un coup. */
+  function refresh() {
+    if (animation?.playing) return
     boom = f.boom
     aim(1)
-    record(0.1)
-    for (let i = 0; i < 160; i++) stepFoils()
+    for (let i = 0; i < 40; i++) stepFoils()
     for (let i = 0; i < TRAIL; i++) moveParticles(0.016)
+    renderDetail()
+    draw()
   }
   const deg = (v) => `${Math.round(v)}°`
   const sliders = {
@@ -345,10 +351,6 @@ export default async function ({ root, params, load }) {
       controls.sheet = P.bestSheet(controls) + (next.trim ?? 0) * DEG
     controls.sheet = Math.min(90 * DEG, Math.max(2 * DEG, controls.sheet))
     delete controls.trim
-    sliders.twa.set(controls.twa / DEG)
-    sliders.sheet.set(Math.round(controls.sheet / DEG))
-    sliders.wind.set(controls.wind / KNOT)
-    sliders.keel.set(controls.keel * 100)
     settled()
   }
   const EXPERIMENTS = [
@@ -366,7 +368,7 @@ export default async function ({ root, params, load }) {
     value: view,
     onChange: (v) => {
       frameView(v)
-      settled()
+      refresh()
     },
   })
   function frameView(v) {
@@ -380,9 +382,6 @@ export default async function ({ root, params, load }) {
     options: TEXT.splits,
     value: split,
     onChange: (v) => ((split = v), draw()),
-  })
-  const pause = kit.button("Pause", () => {
-    pause.textContent = animation.toggle() ? "Pause" : "Lancer"
   })
   const values = kit.readouts(
     [
@@ -579,11 +578,7 @@ export default async function ({ root, params, load }) {
 
   /* ───── Suivi dans le temps ───── */
   let axis = "avant"
-  let history = [] // [temps, avance, freine, côté, retient, vitesse, glissement]
-  let elapsed = 0
-  let distance = 0
   let pointed = null
-  const SPAN = 30 // secondes affichées
   const follow = kit.el("section", { className: "sim-detail sim-follow", hidden: true })
   follow.setAttribute("aria-label", "Forces et vitesse au fil du temps")
   const balance = kit.el("p", { className: "sim-balance" })
@@ -599,28 +594,28 @@ export default async function ({ root, params, load }) {
   })
   const chart = kit.canvas("sim-chart", "Courbes des forces et de la vitesse", () => draw())
   let plots = []
-  chart.node.addEventListener("pointermove", (e) => {
+  const point = (e) => {
     const box = chart.node.getBoundingClientRect()
     const x = e.clientX - box.left
     const y = e.clientY - box.top
     const p = plots.find((p) => x >= p.left && x <= p.right && y >= p.top && y <= p.bottom)
-    pointed = p ? p.t0 + ((x - p.left) / (p.right - p.left)) * SPAN : null
+    pointed = p ? p.t0 + ((x - p.left) / (p.right - p.left)) * p.span : null
     if (!animation.playing) draw()
-  })
+  }
+  chart.node.addEventListener("pointermove", point)
+  chart.node.addEventListener("pointerdown", point)
   chart.node.addEventListener("pointerleave", () => {
     pointed = null
     if (!animation.playing) draw()
   })
+  // un clic sur les courbes y amène le bateau
+  chart.node.addEventListener("click", () => pointed !== null && seek(pointed))
   follow.append(
     kit.el(
       "div",
       { className: "sim-detail-head" },
-      kit.el("h3", {}, "Depuis le départ"),
-      kit.button("Repartir de l'arrêt", () => launch()),
-      kit.button("Fermer", () => {
-        follow.hidden = true
-        draw()
-      }),
+      kit.el("h3", {}, "Au fil du temps"),
+      kit.button("Fermer", () => showCurves(false)),
     ),
     axes.node,
     balance,
@@ -633,40 +628,97 @@ export default async function ({ root, params, load }) {
     ),
   )
 
-  function record(dt) {
-    if (follow.hidden) return
-    elapsed += dt
-    distance += f.speed * dt
-    if (history.length && elapsed - history.at(-1)[0] < 0.1) return
-    history.push([
-      elapsed,
-      f.air[0],
-      -f.water[0],
-      -f.air[1],
-      f.water[1],
-      state.V / KNOT,
-      state.U / KNOT,
-    ])
-    while (history[0][0] < elapsed - SPAN - 1) history.shift()
+  /* ───── Timeline : départ, lecture, curseur ───── */
+  const ICONS = {
+    play: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>',
+    pause:
+      '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>',
   }
-  /** Lâche le bateau à l'arrêt, au près. */
+  const start = kit.button("Départ arrêté", () => launch())
+  start.className = "sim-start"
+  const playButton = kit.button("", () => play(!animation.playing))
+  playButton.className = "sim-play"
+  const curves = kit.button("Courbes", () => showCurves(follow.hidden))
+  const clockText = kit.el("output", { className: "sim-clock" })
+  const cursor = kit.el("input", { type: "range", step: 0.1 })
+  cursor.setAttribute("aria-label", "Instant affiché")
+  const marks = kit.el("div", { className: "sim-marks" })
+  marks.setAttribute("aria-hidden", "true")
+  const timeline = kit.el(
+    "div",
+    { className: "sim-timeline" },
+    start,
+    playButton,
+    kit.el("div", { className: "sim-track" }, cursor, marks),
+    clockText,
+    curves,
+  )
+  let scrubbing = false
+  cursor.addEventListener("pointerdown", () => (scrubbing = true))
+  const release = () => (scrubbing = false)
+  for (const type of ["pointerup", "pointercancel", "change", "blur"])
+    cursor.addEventListener(type, release)
+  cursor.addEventListener("input", () => seek(+cursor.value))
+
+  function seek(t) {
+    tape.seek(t)
+    showInstant()
+    boom = f.boom
+    aim(1)
+    renderTimeline()
+    refresh()
+  }
+  function play(on) {
+    if (on !== animation.playing) animation.toggle()
+    renderPlay()
+  }
+  function renderPlay() {
+    playButton.innerHTML = ICONS[animation.playing ? "pause" : "play"]
+    playButton.setAttribute("aria-label", animation.playing ? "Pause" : "Lecture")
+    playButton.title = animation.playing ? "Pause" : "Lecture"
+  }
+  function showCurves(on) {
+    follow.hidden = !on
+    curves.setAttribute("aria-pressed", String(on))
+    draw()
+  }
+  const seconds = (t) => `${Math.floor(t + 1e-6)}\u00a0s`
+  let drawnMarks = ""
+  function renderTimeline() {
+    const [a, b] = [tape.start, tape.end]
+    if (+cursor.min !== a) cursor.min = a
+    if (Math.abs(cursor.max - b) > 1e-6) cursor.max = b
+    cursor.value = tape.time
+    const share = (t) => (t - a) / (b - a)
+    timeline.style.setProperty("--played", share(tape.time))
+    const label = tape.cruising ? "Vitesse stable" : `${seconds(tape.time - a)} / ${seconds(b - a)}`
+    if (clockText.textContent !== label) {
+      clockText.textContent = label
+      cursor.setAttribute("aria-valuetext", label)
+    }
+    const signature = [a, b, ...tape.changes].join()
+    if (signature === drawnMarks) return
+    drawnMarks = signature
+    marks.replaceChildren(
+      ...tape.changes.map((t) => {
+        const mark = kit.el("i")
+        mark.style.setProperty("--at", share(t))
+        return mark
+      }),
+    )
+  }
+  /** Lâche le bateau à l'arrêt, avec les réglages actuels. */
   function launch() {
-    if (!animation.playing) pause.click()
     if (selected) select(null)
     pinned = null
     frameView("ensemble")
     views.set(view)
     split = "bateau"
     splits.set(split)
-    follow.hidden = false
-    apply({ wind: 12 * KNOT, twa: 45 * DEG, keel: 1 })
-    state = { V: 0, U: 0, phi: 0 }
-    f = P.forces(state, controls)
-    history = []
-    track = []
-    elapsed = distance = 0
-    record(0)
-    stage.scrollIntoView({ block: "start", behavior: "smooth" })
+    tape.launch()
+    seek(0)
+    showCurves(true)
+    play(true)
   }
 
   function renderFollow(c) {
@@ -686,7 +738,7 @@ export default async function ({ root, params, load }) {
     )
     const v = (forward ? state.V : state.U) / KNOT
     const speed = `${C.number(Math.abs(v), 1)}\u00a0nd`
-    const far = `${C.number(distance)}\u00a0m parcourus.`
+    const far = `${C.number(here.distance)}\u00a0m parcourus.`
     let sentence
     if (forward) {
       if (even && Math.abs(v) < 0.1) sentence = "Les forces s'annulent et le bateau est immobile."
@@ -712,7 +764,8 @@ export default async function ({ root, params, load }) {
     const stacked = w < 520
     const gap = 24
     const size = stacked ? [w, (h - gap) / 2] : [(w - gap) / 2, h]
-    const t0 = Math.max(0, elapsed - SPAN)
+    const range = [tape.start, tape.end]
+    const rows = tape.series()
     const draws = [
       {
         title: "Forces, en newtons",
@@ -738,10 +791,10 @@ export default async function ({ root, params, load }) {
         h: size[1],
       }
       const area = timeChart(ctx, {
-        ...{ box, rows: history, range: [t0, t0 + SPAN], hover: pointed, colors: look.colors },
+        ...{ box, rows, range, now: tape.time, hover: pointed, colors: look.colors },
         ...d,
       })
-      return { ...area, top: box.y, bottom: box.y + box.h, t0 }
+      return { ...area, top: box.y, bottom: box.y + box.h, t0: range[0], span: range[1] - range[0] }
     })
   }
 
@@ -771,7 +824,8 @@ export default async function ({ root, params, load }) {
     if (!help.hidden) helpTimer = setTimeout(renderHelp, 200)
   }
 
-  const left = kit.el("div", { className: "sim-left" }, stage, follow, values.node, hint, detail)
+  const viewer = kit.el("div", { className: "sim-view" }, stage, timeline)
+  const left = kit.el("div", { className: "sim-left" }, viewer, follow, values.node, hint, detail)
   const panel = kit.el(
     "div",
     { className: "sim-panel" },
@@ -784,7 +838,6 @@ export default async function ({ root, params, load }) {
       { className: "sim-row" },
       kit.button("Régler au mieux", () => apply({})),
       helpButton,
-      pause,
     ),
     help,
     sliders.wind.node,
@@ -798,9 +851,11 @@ export default async function ({ root, params, load }) {
     kit.el(
       "div",
       { className: "sim-row" },
-      kit.button("Départ arrêté", () => launch()),
       ...EXPERIMENTS.map(([label, next]) =>
-        kit.button(label, () => apply({ wind: 12 * KNOT, ...next })),
+        kit.button(label, () => {
+          apply({ wind: 12 * KNOT, ...next })
+          play(true)
+        }),
       ),
     ),
   )
@@ -833,15 +888,13 @@ export default async function ({ root, params, load }) {
     air.update(t, dt, f.windApp)
     surface.update(t, dt, f.speed)
     deep.update(t, dt, f.speed)
-    travel(t, dt)
   }
   function frame(dt) {
     clock += dt
-    // le bateau réagit 4 fois plus vite qu'en vrai, 2 fois quand on suit ses courbes
-    const pace = follow.hidden ? 4 : 2
-    P.step(state, controls, dt * pace)
-    f = P.forces(state, controls)
-    record(dt * pace)
+    // le temps du bateau passe 2 fois plus vite qu'en vrai
+    if (!scrubbing) tape.advance(dt * 2)
+    showInstant()
+    renderTimeline()
     const k = 1 - Math.exp(-dt * 7)
     boom += (f.boom - boom) * k
     aim(k)
@@ -1439,9 +1492,11 @@ export default async function ({ root, params, load }) {
     sailFoil.step()
     keelFoil.step()
   }
-  changed()
   animation = kit.loop(stage, frame)
-  if (!animation.playing) pause.textContent = "Lancer"
+  showInstant()
+  renderTimeline()
+  renderPlay()
+  curves.setAttribute("aria-pressed", "false")
 
   return () => {
     animation.stop()

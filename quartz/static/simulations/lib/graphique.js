@@ -14,11 +14,12 @@ function ticks(min, max, count = 4) {
  * box    { x, y, w, h }      place disponible
  * rows   [[t, a, b…], …]     mesures, par temps croissant
  * series [{ name, color, at }]  `at` = indice de la mesure dans une ligne
+ * now    instant affiché : la suite est dessinée en pâle
  * hover  temps pointé, ou null
  */
 export function timeChart(
   ctx,
-  { box, rows, series, title, format, minMax, range: [t0, t1], hover, colors },
+  { box, rows, series, title, format, minMax, range: [t0, t1], now = t1, hover, colors },
 ) {
   const { font, text, muted, line } = colors
   const write = (s, x, y, { color = muted, align = "left", weight = 400, size = 13 } = {}) => {
@@ -53,12 +54,13 @@ export function timeChart(
     ctx.globalAlpha = 1
     write(format(m), left - 8, Y(m), { align: "right" })
   }
-  const step = t1 - t0 > 20 && right - left < 260 ? 10 : 5
-  for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step)
-    write(`${t} s`, X(t), bottom + 13, { align: "center" })
+  const step = [5, 10, 20, 30, 60].find((n) => (n / (t1 - t0)) * (right - left) > 38) ?? 60
+  for (let t = t0; t <= t1 + 0.01; t += step)
+    write(`${Math.round(t - t0)} s`, X(t), bottom + 13, { align: "center" })
 
   const pointed = hover === null ? null : visible.findLast((r) => r[0] <= hover)
-  const shown = pointed ?? visible.at(-1)
+  const current = visible.findLast((r) => r[0] <= now + 1e-6) ?? visible[0]
+  const shown = pointed ?? current
 
   // légende, avec la valeur du moment ou celle du temps pointé
   if (series.length > 1) {
@@ -75,9 +77,15 @@ export function timeChart(
   ctx.lineJoin = ctx.lineCap = "round"
   for (const s of series) {
     ctx.strokeStyle = s.color
-    ctx.beginPath()
-    visible.forEach((r, i) => ctx[i ? "lineTo" : "moveTo"](X(r[0]), Y(r[s.at])))
-    ctx.stroke()
+    for (const past of [false, true]) {
+      ctx.globalAlpha = past ? 1 : 0.28
+      ctx.beginPath()
+      visible.forEach((r) => {
+        if (past ? r[0] <= now + 1e-6 : r[0] >= now - 0.11) ctx.lineTo(X(r[0]), Y(r[s.at]))
+      })
+      ctx.stroke()
+    }
+    ctx.globalAlpha = 1
   }
   if (!shown) return
   if (pointed) {
@@ -95,7 +103,7 @@ export function timeChart(
     ctx.fill()
   }
   if (pointed) {
-    const s = `${Math.round(shown[0])} s : ${series.map((e) => format(shown[e.at], true)).join(" / ")}`
+    const s = `${Math.round(shown[0] - t0)} s : ${series.map((e) => format(shown[e.at], true)).join(" / ")}`
     const near = X(shown[0]) > (left + right) / 2
     write(s, X(shown[0]) + (near ? -8 : 8), top + 6, {
       color: text,

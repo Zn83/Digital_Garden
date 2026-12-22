@@ -15,7 +15,7 @@ cap: 45
 
 Le bateau reste au centre de l'image : on voit l'air et l'eau défiler comme si on était à bord. Le vent réel vient du haut. Les bouées rouges, elles, sont ancrées : si elles défilent, c'est que le bateau avance.
 
-Chaque résultat peut s'ouvrir : cliquez sur une valeur, ou sur une force dans l'image, pour la repérer sur le bateau, voir sa formule puis le calcul avec les valeurs du moment. Le bouton « ? » explique comment bien régler le bateau à l'allure choisie.
+Chaque résultat peut s'ouvrir : cliquez sur une valeur, ou sur une force dans l'image, pour la repérer sur le bateau, voir sa formule puis le calcul avec les valeurs du moment. Sous l'image, « Départ arrêté » lâche le bateau immobile, avec les réglages choisis. Le curseur fonctionne comme celui d'une vidéo : on peut revenir en arrière, s'arrêter sur un instant ou aller voir la suite. Si vous changez un réglage, la suite est recalculée à partir de l'instant affiché. Le bouton « ? » explique comment bien régler le bateau à l'allure choisie.
 
 ## La voile est une aile
 
@@ -73,7 +73,7 @@ Au départ, l'eau ne freine presque pas et le bateau accélère. Mais plus il va
 De côté, c'est pareil. La dérive ne retient le bateau **que s'il glisse** : sans glissement, l'eau l'aborde droit devant et ne crée aucune portance. Le bateau dérive donc toujours un peu, à vitesse constante, juste assez pour que l'eau retienne autant que le vent pousse.
 
 > [!example] À essayer
-> Lancez « Départ arrêté ». Les courbes « Fait avancer » et « Freine » se rejoignent en une vingtaine de secondes, et la vitesse se stabilise vers 5 nœuds. Passez ensuite sur « De côté » : le glissement diminue, mais ne disparaît pas.
+> Lancez « Au près », puis « Départ arrêté ». Les courbes « Fait avancer » et « Freine » se rejoignent en une vingtaine de secondes, et la vitesse se stabilise vers 5 nœuds. Passez ensuite sur « De côté » : le glissement diminue, mais ne disparaît pas. Revenez en arrière avec le curseur pour comparer deux instants.
 
 Vers 9 secondes, la force de l'eau fait un bond. Jusque-là, le bateau glissait trop de travers et la dérive décrochait. Dès qu'il va assez vite, elle accroche l'eau et transforme un instant le glissement en poussée vers l'avant.
 

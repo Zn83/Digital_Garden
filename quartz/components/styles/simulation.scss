@@ -30,6 +30,121 @@
       border-radius: 0;
     }
   }
+  .sim-view {
+    background: var(--light);
+  }
+  /* départ, lecture, curseur */
+  .sim-timeline {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.6rem;
+  }
+  .sim-start {
+    background: var(--secondary);
+    border-color: var(--secondary);
+    color: var(--light);
+    font-weight: $semiBoldWeight;
+    min-height: 2.75rem;
+    padding: 0.25rem 1.1rem;
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--dark);
+    }
+  }
+  .sim-play {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border-radius: 50%;
+
+    svg {
+      width: 1.1rem;
+      height: 1.1rem;
+      fill: currentcolor;
+    }
+  }
+  .sim-track {
+    position: relative;
+    flex: 1;
+    min-width: 6rem;
+    height: 2.75rem;
+
+    input[type="range"] {
+      appearance: none;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      background: none;
+      cursor: pointer;
+      touch-action: none;
+      --fill: calc(0.625rem + var(--played) * (100% - 1.25rem));
+
+      &::-webkit-slider-runnable-track {
+        height: 0.5rem;
+        border-radius: 0.25rem;
+        background: linear-gradient(
+          to right,
+          var(--secondary) var(--fill),
+          var(--lightgray) var(--fill)
+        );
+      }
+      &::-moz-range-track {
+        height: 0.5rem;
+        border-radius: 0.25rem;
+        background: linear-gradient(
+          to right,
+          var(--secondary) var(--fill),
+          var(--lightgray) var(--fill)
+        );
+      }
+      &::-webkit-slider-thumb {
+        appearance: none;
+        width: 1.25rem;
+        height: 1.25rem;
+        margin-top: -0.375rem;
+        border: 3px solid var(--light);
+        border-radius: 50%;
+        background: var(--dark);
+      }
+      &::-moz-range-thumb {
+        box-sizing: border-box;
+        width: 1.25rem;
+        height: 1.25rem;
+        border: 3px solid var(--light);
+        border-radius: 50%;
+        background: var(--dark);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--secondary);
+        border-radius: 6px;
+      }
+    }
+  }
+  /* un trait à chaque changement de réglage */
+  .sim-marks i {
+    position: absolute;
+    left: calc(0.625rem + var(--at) * (100% - 1.25rem) - 1px);
+    bottom: 0.35rem;
+    width: 2px;
+    height: 0.45rem;
+    background: var(--gray);
+    pointer-events: none;
+  }
+  .sim-clock {
+    min-width: 6.4rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--dark);
+  }
+
   .sim-panel {
     display: grid;
     gap: 1.1rem;
@@ -337,11 +452,14 @@
     .sim-left {
       display: contents;
     }
-    .sim-stage {
+    .sim-view {
       position: sticky;
       top: 0.5rem;
       z-index: 1;
-      max-height: 52vh;
+      padding-bottom: 0.4rem;
+    }
+    .sim-stage {
+      max-height: 48vh;
       width: 100%;
     }
     .sim-readouts,
@@ -354,7 +472,22 @@
   @media all and (max-width: 600px) {
     .sim-stage {
       aspect-ratio: 1.1;
+      max-height: 42vh;
+    }
+    .sim-view {
       top: 4.5rem;
+    }
+    .sim-timeline {
+      flex-wrap: wrap;
+      gap: 0 0.5rem;
+    }
+    .sim-track {
+      order: 1;
+      flex-basis: 100%;
+    }
+    .sim-clock {
+      flex: 1;
+      min-width: 0;
     }
     .sim-readouts {
       grid-template-columns: repeat(2, minmax(0, 1fr));
