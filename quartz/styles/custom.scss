@@ -1,4 +1,5 @@
 @use "./base.scss";
+@use "./variables.scss" as *;
 
 // put your custom CSS here!
 .outline-list ul {
@@ -13,96 +14,217 @@
   font-style: italic;
 }
 
-/* GRILLE DES PAGES D'INDEX (IndexGrid.tsx) : une section occupe autant de colonnes qu'elle a de cartes */
+/* ───────── Couleurs par sujet : --hue vient de util/garden.ts ───────── */
+.index-grid,
+.home-subject {
+  --subject: hsl(var(--hue) 45% 30%);
+  --surface: hsl(var(--hue) 30% 95%);
+  --surface-hover: hsl(var(--hue) 34% 90%);
+}
+:root[saved-theme="dark"] {
+  .index-grid,
+  .home-subject {
+    --subject: hsl(var(--hue) 42% 72%);
+    --surface: hsl(var(--hue) 14% 14%);
+    --surface-hover: hsl(var(--hue) 18% 19%);
+  }
+}
+
+/* ───────── Mise en page ───────── */
+.page > #quartz-body {
+  @media all and ($desktop) {
+    column-gap: 2rem;
+
+    .sidebar {
+      padding-top: 3.5rem;
+    }
+    .page-header {
+      margin-top: 3.5rem;
+    }
+    /* accueil et dossiers : rien à droite, le contenu prend la place */
+    &:not(:has(> .right.sidebar > *)) {
+      grid-template-columns: #{$sidePanelWidth} minmax(0, 1fr);
+      grid-template-areas:
+        "grid-sidebar-left grid-header"
+        "grid-sidebar-left grid-center"
+        "grid-sidebar-left grid-footer";
+
+      > .right.sidebar {
+        display: none;
+      }
+      > .center,
+      > footer {
+        box-sizing: border-box;
+        padding-right: 2rem;
+      }
+    }
+  }
+  @media all and not ($desktop) {
+    &:not(:has(> .right.sidebar > *)) > .right.sidebar {
+      display: none;
+    }
+  }
+}
+
+.center > hr {
+  display: none;
+}
+.page-title {
+  font-size: 1.5rem;
+  @media all and ($mobile) {
+    font-size: 1.2rem;
+    margin-right: 0.75rem;
+    white-space: nowrap;
+  }
+}
+.breadcrumb-container {
+  margin-top: 0;
+}
+.article-title {
+  font-size: 2.4rem;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  margin: 0.75rem 0 0;
+}
+footer {
+  margin-top: 4rem;
+  font-size: 0.875rem;
+}
+
+/* ───────── Pages de dossier : section à gauche, cartes à droite ───────── */
 .index-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.75rem 0.9rem;
-  margin: 1.5rem 0 2.5rem;
+  margin: 0.5rem 0 3.5rem;
 
+  .index-count {
+    margin: 0 0 2.25rem;
+    color: var(--darkgray);
+  }
   .index-section {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .span-2 {
-    grid-column: span 2;
-  }
-  .span-3 {
-    grid-column: 1 / -1;
-  }
-
-  h2 {
-    margin: 0 0 0.7rem;
-    font-size: 1.05rem;
-    line-height: 1.3;
-  }
-  .index-icon {
-    margin-right: 0.45rem;
-  }
-
-  .card-grid {
-    flex: 1;
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.9rem;
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: 1.5rem;
+
+    & + .index-section {
+      margin-top: 1.75rem;
+      padding-top: 1.75rem;
+      border-top: 1px solid var(--lightgray);
+    }
+    &.unnamed {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
-  .span-2 .card-grid {
+  h2 {
+    margin: 1.1rem 0 0;
+    font-size: 1.05rem;
+    line-height: 1.35;
+
+    a {
+      color: inherit;
+      background: none;
+    }
+    a:hover {
+      color: var(--subject);
+    }
+  }
+
+  .cards {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .cards-2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .span-3 .card-grid {
+  .cards-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cards li {
+    display: flex;
+    margin: 0;
   }
 
   .card {
+    flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
-    padding: 0.9rem 1rem;
-    border: 1px solid var(--lightgray);
+    padding: 1.1rem 1.25rem;
     border-radius: 10px;
-    background-color: var(--highlight);
-    transition:
-      border-color 0.15s ease,
-      transform 0.15s ease;
+    background: var(--surface);
+    color: var(--darkgray);
+    font-weight: $normalWeight;
+    transition: background-color 0.15s ease;
 
-    &:hover,
-    &:focus-visible {
-      border-color: var(--tertiary);
-      transform: translateY(-2px);
+    &:hover {
+      background: var(--surface-hover);
+      color: var(--darkgray);
     }
   }
   .card-title {
-    display: flex;
-    gap: 0.5rem;
-    font-weight: 600;
+    font-family: var(--headerFont);
+    font-size: 1.15rem;
+    font-weight: $boldWeight;
     line-height: 1.3;
     color: var(--dark);
+    text-wrap: balance;
     overflow-wrap: anywhere;
   }
   .card-desc {
-    font-size: 0.85rem;
-    font-weight: 400;
-    line-height: 1.4;
-    color: var(--darkgray);
+    margin-top: 0.45rem;
+    max-width: 65ch;
+    font-size: 0.95rem;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
   }
   .card-meta {
     margin-top: auto;
-    font-size: 0.75rem;
-    font-weight: 400;
-    color: var(--darkgray);
-    opacity: 0.75;
+    padding-top: 0.9rem;
+    font-size: 0.875rem;
+    color: var(--subject);
   }
 
-  @media (max-width: 700px) {
-    &,
-    .span-2 .card-grid,
-    .span-3 .card-grid {
-      grid-template-columns: minmax(0, 1fr);
+  .index-emoji {
+    margin-right: 0.4em;
+  }
+  /* une seule carte sur la ligne : la durée passe à droite du titre */
+  @media all and (min-width: 601px) {
+    .cards-1 .card {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: 1.5rem;
     }
-    .span-2,
-    .span-3 {
-      grid-column: auto;
+    .cards-1 .card-meta {
+      grid-area: 1 / 2;
+      margin: 0;
+      padding: 0.15rem 0 0;
+    }
+    .cards-1 .card-desc {
+      grid-area: 2 / 1 / 3 / 3;
+      max-width: 75ch;
+    }
+  }
+
+  @media all and (max-width: 1050px) {
+    .cards-3 {
+      grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    }
+    .index-section {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
+    }
+    h2 {
+      margin: 0;
+    }
+  }
+  @media all and (max-width: 600px) {
+    .cards {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 }
@@ -110,4 +232,129 @@
 /* les cartes remplacent la liste automatique du dossier */
 .page:has(.index-grid) .page-listing {
   display: none;
+}
+
+/* ───────── Accueil : le texte d'introduction, puis le sommaire du jardin ───────── */
+.content-meta {
+  margin-top: 0.6rem;
+}
+body[data-slug="index"] {
+  .home-heading {
+    max-width: 16ch;
+    font-size: clamp(2.2rem, 5vw, 3.4rem);
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+  }
+  /* l'encadré « Abstract » de la note devient un simple texte d'introduction */
+  .callout[data-callout="abstract"] {
+    max-width: 65ch;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    border: 0;
+    background: none;
+
+    .callout-title {
+      display: none;
+    }
+    p {
+      font-size: 1.1rem;
+      line-height: 1.6;
+    }
+  }
+}
+
+.home-index {
+  margin-top: 3rem;
+}
+.home-subject {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 0.5rem 1.5rem;
+  padding: 1.5rem 0;
+  border-top: 1px solid var(--lightgray);
+
+  h2 {
+    margin: 0.35rem 0 0;
+    font-size: 1.6rem;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+
+    a {
+      color: var(--subject);
+      background: none;
+    }
+    a:hover {
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+  }
+  .home-count {
+    display: block;
+    margin-top: 0.3rem;
+    font-family: var(--bodyFont);
+    font-size: 0.95rem;
+    font-weight: $normalWeight;
+    letter-spacing: 0;
+    color: var(--darkgray);
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    margin: 0;
+  }
+  li a {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 10rem 3.5rem;
+    gap: 1rem;
+    align-items: baseline;
+    padding: 0.6rem 0.9rem;
+    border-radius: 8px;
+    font-weight: $normalWeight;
+    color: var(--darkgray);
+
+    &:hover {
+      background: var(--surface);
+      color: var(--darkgray);
+    }
+  }
+  .home-title {
+    font-size: 1.1rem;
+    font-weight: $semiBoldWeight;
+    color: var(--dark);
+  }
+  .home-section,
+  .home-time {
+    font-size: 0.95rem;
+  }
+  .home-time {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media all and (max-width: 700px) {
+    grid-template-columns: minmax(0, 1fr);
+
+    li a {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0 1rem;
+      margin: 0 -0.9rem;
+    }
+    .home-section {
+      grid-row: 2;
+    }
+  }
+}
+
+.card:focus-visible,
+.home-subject a:focus-visible {
+  outline: 2px solid var(--subject);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
 }

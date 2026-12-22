@@ -24,6 +24,8 @@ import Comments from "./Comments"
 import Flex from "./Flex"
 import ConditionalRender from "./ConditionalRender"
 import IndexGrid from "./IndexGrid"
+import HomeIndex from "./HomeIndex"
+import HomeTitle from "./HomeTitle"
 
 export {
   ArticleTitle,
@@ -51,5 +53,7 @@ export {
   Comments,
   Flex,
   IndexGrid,
+  HomeIndex,
+  HomeTitle,
   ConditionalRender,
 }

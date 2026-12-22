@@ -86,6 +86,14 @@ async function _navigate(url: URL, isBack: boolean = false) {
   cleanupFns.clear()
 
   const html = p.parseFromString(contents, "text/html")
+
+  // the site was republished while this tab was open: reload to get the matching CSS and JS
+  const versionOf = (doc: Document) =>
+    doc.querySelector('link[href*="index.css?v="]')?.getAttribute("href")?.split("?v=")[1]
+  if (versionOf(html) !== versionOf(document)) {
+    window.location.assign(url)
+    return
+  }
   normalizeRelativeURLs(html, url)
 
   let title = html.querySelector("title")?.textContent

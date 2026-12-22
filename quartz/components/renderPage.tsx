@@ -21,24 +21,28 @@ interface RenderComponents {
   footer: QuartzComponent
 }
 
+// Version du build : force le navigateur à charger le CSS et le JS qui vont avec la page
+// (sans elle, GitHub Pages laisse l'ancienne feuille de style en cache après une publication).
+const BUILD_VERSION = Date.now().toString(36)
+
 const headerRegex = new RegExp(/h[1-6]/)
 export function pageResources(
   baseDir: FullSlug | RelativeURL,
   staticResources: StaticResources,
 ): StaticResources {
-  const contentIndexPath = joinSegments(baseDir, "static/contentIndex.json")
+  const contentIndexPath = joinSegments(baseDir, "static/contentIndex.json") + `?v=${BUILD_VERSION}`
   const contentIndexScript = `const fetchData = fetch("${contentIndexPath}").then(data => data.json())`
 
   const resources: StaticResources = {
     css: [
       {
-        content: joinSegments(baseDir, "index.css"),
+        content: joinSegments(baseDir, "index.css") + `?v=${BUILD_VERSION}`,
       },
       ...staticResources.css,
     ],
     js: [
       {
-        src: joinSegments(baseDir, "prescript.js"),
+        src: joinSegments(baseDir, "prescript.js") + `?v=${BUILD_VERSION}`,
         loadTime: "beforeDOMReady",
         contentType: "external",
       },
@@ -54,7 +58,7 @@ export function pageResources(
   }
 
   resources.js.push({
-    src: joinSegments(baseDir, "postscript.js"),
+    src: joinSegments(baseDir, "postscript.js") + `?v=${BUILD_VERSION}`,
     loadTime: "afterDOMReady",
     moduleType: "module",
     contentType: "external",
