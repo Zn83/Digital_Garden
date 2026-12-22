@@ -1,0 +1,778 @@
+/** Voilier vu de dessus : écoulement de l'air et de l'eau, forces et équilibre. */
+const TEXT = {
+  views: [
+    ["ensemble", "Bateau"],
+    ["air", "Air sur la voile"],
+    ["eau", "Eau sur la dérive"],
+  ],
+  splits: [
+    ["aucune", "Totales"],
+    ["bateau", "Avancer / côté"],
+    ["flux", "Portance / traînée"],
+  ],
+}
+
+export default async function ({ root, params, load }) {
+  const [kit, P, { ThinFoil }] = await Promise.all([
+    load("lib/kit.js"),
+    load("voilier/physique.js"),
+    load("lib/tourbillons.js"),
+  ])
+  const { DEG, KNOT, BOAT } = P
+  const num = (key, fallback) =>
+    Number.isFinite(parseFloat(params[key])) ? parseFloat(params[key]) : fallback
+
+  /* ───── État ───── */
+  const controls = {
+    wind: num("vent", 12) * KNOT,
+    twa: num("cap", 45) * DEG,
+    keel: num("derive", 100) / 100,
+  }
+  controls.sheet = "voile" in params ? num("voile", 15) * DEG : P.bestSheet(controls)
+  let state = P.steady(controls)
+  let f = P.forces(state, controls)
+  let view = params.vue ?? "ensemble"
+  let split = params.forces ?? "aucune"
+  let clock = 0
+  let boom = f.boom // position affichée : la bôme pivote, elle ne saute pas
+
+  const sailFoil = new ThinFoil({ lesp: 0.3 })
+  const keelFoil = new ThinFoil({ lesp: 0.2 })
+  // bord d'attaque de la voile (mât) et de la dérive, dans le repère du bateau
+  const MAST = [0.95, 0]
+  const KEEL_LE = [0.5, 0]
+
+  /* ───── Champs de vitesse, en m/s, dans le repère du bateau ───── */
+  const v2 = [0, 0]
+  function airVelocity(x, y, out) {
+    const c = BOAT.sailChord
+    const cb = Math.cos(boom)
+    const sb = Math.sin(boom)
+    const rx = (x - MAST[0]) / c
+    const ry = (y - MAST[1]) / c
+    sailFoil.velocity(-cb * rx - sb * ry, sb * rx - cb * ry, v2)
+    out[0] = f.windApp * (-cb * v2[0] + sb * v2[1])
+    out[1] = f.windApp * (-sb * v2[0] - cb * v2[1])
+  }
+  function keelVelocity(x, y, out) {
+    const c = BOAT.keelChord
+    keelFoil.velocity((KEEL_LE[0] - x) / c, (y - KEEL_LE[1]) / c, v2)
+    out[0] = -f.speed * v2[0] * (state.V < 0 ? -1 : 1)
+    out[1] = f.speed * v2[1]
+  }
+  // En surface, la coque écarte l'eau : des sources à l'avant, des puits à l'arrière.
+  const halfBeam = (x) => {
+    const t = (x + BOAT.length / 2) / BOAT.length // 0 = tableau arrière, 1 = étrave
+    if (t < 0 || t > 1) return 0
+    return (BOAT.beam / 2) * (0.8 + 0.75 * t) * (1 - Math.pow(t, 2.4))
+  }
+  const SOURCES = Array.from({ length: 24 }, (_, i) => {
+    const x = BOAT.length * ((i + 0.5) / 24 - 0.5)
+    const h = BOAT.length / 48
+    return [x, (2 * (halfBeam(x - h) - halfBeam(x + h))) / (2 * Math.PI)]
+  })
+  function surfaceVelocity(x, y, out) {
+    let u = -state.V
+    let v = state.U
+    for (const [sx, m] of SOURCES) {
+      const dx = x - sx
+      const k = (state.V * m) / (dx * dx + y * y + 0.02)
+      u += k * dx
+      v += k * y
+    }
+    out[0] = u
+    out[1] = v
+  }
+
+  /* ───── Caméra ───── */
+  const camera = { x: 0, y: 0, span: 12 }
+  let W = 0
+  let H = 0
+  let scale = 1
+  let fx, fy, px, py // axes avant et bâbord à l'écran
+  function aim(k) {
+    const cb = Math.cos(boom)
+    const sb = Math.sin(boom)
+    const goal =
+      view === "air"
+        ? [MAST[0] - 1.9 * cb, -1.9 * sb, 6.2]
+        : view === "eau"
+          ? [KEEL_LE[0] - 0.6, 0, 2.2]
+          : [-0.2, 0, 10.5]
+    camera.x += (goal[0] - camera.x) * k
+    camera.y += (goal[1] - camera.y) * k
+    camera.span += (goal[2] - camera.span) * k
+    scale = Math.min(W, H) / camera.span
+    const s = Math.sin(controls.twa)
+    const c = Math.cos(controls.twa)
+    fx = s * scale
+    fy = -c * scale
+    px = -c * scale
+    py = -s * scale
+  }
+  const sx = (x, y) => W / 2 + (x - camera.x) * fx + (y - camera.y) * px
+  const sy = (x, y) => H / 2 + (x - camera.x) * fy + (y - camera.y) * py
+  function randomPoint() {
+    const u = (Math.random() - 0.5) * (W + 40)
+    const v = (Math.random() - 0.5) * (H + 40)
+    const s2 = scale * scale
+    return [camera.x + (u * fx + v * fy) / s2, camera.y + (u * px + v * py) / s2]
+  }
+
+  /* ───── Particules : chacune garde la trace de ses dernières positions ───── */
+  const TRAIL = 9
+  class Particles {
+    constructor(max, velocity) {
+      Object.assign(this, { max, velocity, count: 0 })
+      this.x = new Float32Array(max * TRAIL)
+      this.y = new Float32Array(max * TRAIL)
+      this.life = new Float32Array(max)
+      this.rate = new Float32Array(max)
+      this.head = 0
+    }
+    spawn(i, scatter) {
+      const [x, y] = randomPoint()
+      this.x.fill(x, i * TRAIL, (i + 1) * TRAIL)
+      this.y.fill(y, i * TRAIL, (i + 1) * TRAIL)
+      this.life[i] = (1.2 + Math.random() * 2.2) * (scatter ? Math.random() : 1)
+    }
+    resize(count) {
+      count = Math.min(this.max, Math.round(count))
+      for (let i = this.count; i < count; i++) this.spawn(i, true)
+      this.count = count
+    }
+    update(dt, clockDt, reference) {
+      const next = (this.head + 1) % TRAIL
+      const v = [0, 0]
+      for (let i = 0; i < this.count; i++) {
+        const a = i * TRAIL + this.head
+        const x = this.x[a]
+        const y = this.y[a]
+        this.velocity(x, y, v)
+        const nx = x + v[0] * dt
+        const ny = y + v[1] * dt
+        this.rate[i] = Math.hypot(v[0], v[1]) / (reference || 1)
+        this.x[i * TRAIL + next] = nx
+        this.y[i * TRAIL + next] = ny
+        this.life[i] -= clockDt
+        const ex = sx(nx, ny)
+        const ey = sy(nx, ny)
+        if (this.life[i] < 0 || ex < -40 || ex > W + 40 || ey < -40 || ey > H + 40) this.spawn(i)
+      }
+      this.head = next
+    }
+    /** colors : du plus lent au plus rapide (une seule couleur = pas d'échelle de vitesse). */
+    draw(ctx, colors, width, { hidden, gain = 5 } = {}) {
+      ctx.lineWidth = width
+      ctx.lineCap = "round"
+      colors.forEach((color, bucket) => {
+        ctx.strokeStyle = color
+        ctx.beginPath()
+        for (let i = 0; i < this.count; i++) {
+          const b =
+            colors.length === 1
+              ? 0
+              : Math.min(4, Math.max(0, Math.round((this.rate[i] - 1) * gain + 2)))
+          if (b !== bucket) continue
+          const o = i * TRAIL
+          const hx = this.x[o + this.head]
+          const hy = this.y[o + this.head]
+          if (hidden?.(hx, hy)) continue
+          ctx.moveTo(sx(hx, hy), sy(hx, hy))
+          for (let k = 1; k < TRAIL; k++) {
+            const j = o + ((this.head - k + TRAIL) % TRAIL)
+            ctx.lineTo(sx(this.x[j], this.y[j]), sy(this.x[j], this.y[j]))
+          }
+        }
+        ctx.stroke()
+      })
+    }
+  }
+  const air = new Particles(900, airVelocity)
+  const surface = new Particles(700, surfaceVelocity)
+  const deep = new Particles(900, keelVelocity)
+  function populate() {
+    const area = (W * H) / 480000
+    air.resize(view === "ensemble" ? 420 * area : view === "air" ? 850 * area : 0)
+    surface.resize(view === "ensemble" ? 380 * area : 0)
+    deep.resize(view === "eau" ? 800 * area : 0)
+  }
+
+  /* ───── Interface ───── */
+  const stage = kit.el("div", { className: "sim-stage" })
+  const main = kit.canvas(
+    "",
+    "Voilier vu de dessus, avec l'air autour de la voile, l'eau autour de la coque et les forces",
+    (w, h) => {
+      const first = W === 0
+      W = w
+      H = h
+      aim(first ? 1 : 0)
+      populate()
+      draw()
+    },
+  )
+  stage.append(main.node)
+  const rear = kit.canvas("sim-inset", "Voilier vu de l'arrière, avec sa gîte", () => draw())
+  const look = kit.theme(root, () => draw())
+
+  const settled = () => {
+    // en pause, on montre directement le nouvel équilibre
+    if (animation?.playing) return
+    settle()
+    draw()
+  }
+  function settle() {
+    state = P.steady(controls, state, 40)
+    f = P.forces(state, controls)
+    boom = f.boom
+    aim(1)
+    for (let i = 0; i < 160; i++) stepFoils()
+    for (let i = 0; i < TRAIL; i++) moveParticles(0.016)
+  }
+  const deg = (v) => `${Math.round(v)}°`
+  const sliders = {
+    twa: kit.slider({
+      label: "Cap par rapport au vent",
+      min: 0,
+      max: 180,
+      value: controls.twa / DEG,
+      format: deg,
+      onInput: (v) => ((controls.twa = v * DEG), settled()),
+    }),
+    sheet: kit.slider({
+      label: "Ouverture de la voile",
+      min: 2,
+      max: 90,
+      value: controls.sheet / DEG,
+      format: deg,
+      onInput: (v) => ((controls.sheet = v * DEG), settled()),
+    }),
+    wind: kit.slider({
+      label: "Vent",
+      min: 4,
+      max: 25,
+      value: controls.wind / KNOT,
+      format: (v) => `${v} nœuds`,
+      onInput: (v) => ((controls.wind = v * KNOT), settled()),
+    }),
+    keel: kit.slider({
+      label: "Dérive",
+      min: 0,
+      max: 100,
+      step: 5,
+      value: controls.keel * 100,
+      format: (v) => (v === 0 ? "relevée" : v === 100 ? "baissée" : `${v} %`),
+      onInput: (v) => ((controls.keel = v / 100), settled()),
+    }),
+  }
+  function apply(next) {
+    Object.assign(controls, next)
+    if (next.sheet === undefined || next.trim)
+      controls.sheet = P.bestSheet(controls) + (next.trim ?? 0) * DEG
+    controls.sheet = Math.min(90 * DEG, Math.max(2 * DEG, controls.sheet))
+    delete controls.trim
+    sliders.twa.set(controls.twa / DEG)
+    sliders.sheet.set(Math.round(controls.sheet / DEG))
+    sliders.wind.set(controls.wind / KNOT)
+    sliders.keel.set(controls.keel * 100)
+    settled()
+  }
+  const EXPERIMENTS = [
+    ["Au près", { twa: 45 * DEG, keel: 1 }],
+    ["Au près, trop choqué", { twa: 45 * DEG, keel: 1, trim: 14 }],
+    ["Au près, sans dérive", { twa: 45 * DEG, keel: 0 }],
+    ["Face au vent", { twa: 0, keel: 1, sheet: 10 * DEG }],
+    ["Vent de travers", { twa: 90 * DEG, keel: 1 }],
+    ["Travers, trop bordé", { twa: 90 * DEG, keel: 1, sheet: 8 * DEG }],
+    ["Vent arrière", { twa: 170 * DEG, keel: 1 }],
+  ]
+  const views = kit.choice({
+    label: "Regarder",
+    options: TEXT.views,
+    value: view,
+    onChange: (v) => {
+      view = v
+      aim(1) // cadrage immédiat, pour répartir les particules dans la nouvelle vue
+      for (const p of [air, surface, deep]) p.count = 0
+      populate()
+      settled()
+    },
+  })
+  const splits = kit.choice({
+    label: "Forces",
+    options: TEXT.splits,
+    value: split,
+    onChange: (v) => ((split = v), draw()),
+  })
+  const pause = kit.button("Pause", () => {
+    pause.textContent = animation.toggle() ? "Pause" : "Lancer"
+  })
+  const values = kit.readouts([
+    ["speed", "Vitesse"],
+    ["vmg", "Gain contre le vent"],
+    ["leeway", "Glissement"],
+    ["heel", "Gîte"],
+    ["sail", "Voile"],
+  ])
+  const left = kit.el("div", { className: "sim-left" }, stage, values.node)
+  const panel = kit.el(
+    "div",
+    { className: "sim-panel" },
+    views.node,
+    splits.node,
+    sliders.twa.node,
+    sliders.sheet.node,
+    kit.el(
+      "div",
+      { className: "sim-row" },
+      kit.button("Régler au mieux", () => apply({})),
+      pause,
+    ),
+    sliders.wind.node,
+    sliders.keel.node,
+    rear.node,
+  )
+  const experiments = kit.el(
+    "fieldset",
+    { className: "sim-group sim-experiments" },
+    kit.el("legend", {}, "Expériences"),
+    kit.el(
+      "div",
+      { className: "sim-row" },
+      ...EXPERIMENTS.map(([label, next]) =>
+        kit.button(label, () => apply({ wind: 12 * KNOT, ...next })),
+      ),
+    ),
+  )
+  left.append(experiments)
+  root.append(kit.el("div", { className: "sim-layout" }, left, panel))
+
+  /* ───── Évolution ───── */
+  function stepFoils() {
+    const flap = (1 - f.sailFill) * 0.05 * Math.sin(clock * 11)
+    sailFoil.camber = 0.09 * f.sailFill + flap
+    sailFoil.alpha = f.awa - boom
+    keelFoil.alpha = f.leeway
+    if (view !== "eau") sailFoil.step()
+    if (view === "eau") keelFoil.step()
+  }
+  const TICK = 1 / 60
+  let pending = 0
+  let airTime = 0
+  function moveParticles(dt) {
+    // ralenti, pour que l'œil suive
+    const slow = { ensemble: 0.55, air: 0.3, eau: 0.22 }[view]
+    const t = dt * slow
+    const chordTime =
+      view === "eau" ? BOAT.keelChord / Math.max(f.speed, 0.2) : BOAT.sailChord / f.windApp
+    airTime = Math.min(airTime + t / chordTime, sailFoil.dt * 4)
+    while (airTime > sailFoil.dt) {
+      stepFoils()
+      airTime -= sailFoil.dt
+    }
+    air.update(t, dt, f.windApp)
+    surface.update(t, dt, f.speed)
+    deep.update(t, dt, f.speed)
+  }
+  function frame(dt) {
+    clock += dt
+    P.step(state, controls, dt * 4) // le bateau réagit 4 fois plus vite qu'en vrai
+    f = P.forces(state, controls)
+    const k = 1 - Math.exp(-dt * 7)
+    boom += (f.boom - boom) * k
+    aim(k)
+    // pas réguliers : les traînées gardent la même longueur quelle que soit la fréquence de l'écran
+    pending = Math.min(pending + dt, 0.05)
+    while (pending >= TICK) {
+      moveParticles(TICK)
+      pending -= TICK
+    }
+    draw()
+  }
+
+  /* ───── Dessin ───── */
+  const trace = (ctx, points, close) => {
+    ctx.beginPath()
+    points.forEach(([x, y], i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, sx(x, y), sy(x, y)))
+    if (close) ctx.closePath()
+  }
+  const HULL = []
+  for (let i = 0; i <= 40; i++)
+    HULL.push([BOAT.length * (i / 40 - 0.5), halfBeam(BOAT.length * (i / 40 - 0.5))])
+  for (let i = 40; i >= 0; i--) HULL.push([HULL[i][0], -HULL[i][1]])
+
+  const palette = () =>
+    look.colors.dark
+      ? {
+          wind: "#ff9d5c",
+          water: "#5cc3ee",
+          hull: "#2b353c",
+          hullLine: "#8a9aa5",
+          sail: "#f4f1ea",
+          air: "rgba(235,238,240,0.5)",
+          sea: "rgba(82,164,205,0.55)",
+          speed: ["#3f62c9", "#5f93d6", "#9db4bd", "#f0b35a", "#ff7a3d"],
+        }
+      : {
+          wind: "#c24a0a",
+          water: "#0b6a96",
+          hull: "#fdfdfc",
+          hullLine: "#5d6d78",
+          sail: "#23292e",
+          air: "rgba(60,72,80,0.42)",
+          sea: "rgba(40,125,165,0.45)",
+          speed: ["#2847a8", "#4f7fc4", "#8a9ca5", "#cf8420", "#c93d08"],
+        }
+
+  /** Une même échelle pour toutes les forces d'une image : on peut comparer leurs longueurs. */
+  function forceScale() {
+    const biggest = Math.max(Math.hypot(...f.air), Math.hypot(...f.water), 1)
+    return (0.36 * Math.min(W, H) * (1 - Math.exp(-biggest / 550))) / biggest
+  }
+  const newtons = (v) => `${Math.round(Math.hypot(...v) / 10) * 10} N`
+
+  function drawForce(ctx, at, total, flow, names, color, c) {
+    const k = forceScale() / scale
+    const ox = sx(...at)
+    const oy = sy(...at)
+    const toScreen = ([x, y]) => [(x * fx + y * px) * k, (x * fy + y * py) * k]
+    const labels = []
+    const add = (vector, name, options) => {
+      const [dx, dy] = toScreen(vector)
+      if (!kit.arrow(ctx, ox, oy, dx, dy, { color, ...options })) return
+      const l = Math.hypot(dx, dy)
+      if (l > 16)
+        labels.push({
+          x: ox + dx + (dx / l) * 12,
+          y: oy + dy + (dy / l) * 14,
+          dx: dx / l,
+          name,
+          vector,
+        })
+    }
+    if (split !== "aucune") {
+      let a, b
+      if (split === "bateau") {
+        a = [total[0], 0]
+        b = [0, total[1]]
+      } else {
+        const l = Math.hypot(...flow) || 1
+        const u = [flow[0] / l, flow[1] / l]
+        const d = total[0] * u[0] + total[1] * u[1]
+        b = [d * u[0], d * u[1]]
+        a = [total[0] - b[0], total[1] - b[1]]
+      }
+      // parallélogramme de décomposition
+      const [tx, ty] = toScreen(total)
+      ctx.strokeStyle = color
+      ctx.lineWidth = 1
+      ctx.setLineDash([3, 4])
+      for (const v of [a, b]) {
+        const [dx, dy] = toScreen(v)
+        ctx.beginPath()
+        ctx.moveTo(ox + dx, oy + dy)
+        ctx.lineTo(ox + tx, oy + ty)
+        ctx.stroke()
+      }
+      ctx.setLineDash([])
+      add(a, names[split][0], { width: 2 })
+      add(b, names[split][1], { width: 2 })
+    }
+    add(total, split === "aucune" ? names.total : "", { width: 4.5 })
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(ox, oy, 4, 0, 7)
+    ctx.fill()
+    return labels.filter((l) => l.name).map((l) => ({ ...l, color }))
+  }
+
+  function drawLabels(ctx, labels) {
+    const { background, font } = look.colors
+    // la place du triangle des vents est réservée
+    const placed =
+      view === "ensemble" ? [20, 58, 96].map((y) => ({ x: 0, y, w: W < 480 ? 112 : 150 })) : []
+    for (const l of labels) {
+      const lines = [l.name, newtons(l.vector)]
+      ctx.font = `600 14px ${font}`
+      const w = Math.max(...lines.map((s) => ctx.measureText(s).width))
+      let x = l.dx > 0.3 ? l.x : l.dx < -0.3 ? l.x - w : l.x - w / 2
+      let y = l.y
+      x = Math.min(W - w - 8, Math.max(8, x))
+      y = Math.min(H - 28, Math.max(18, y))
+      // deux étiquettes ne se recouvrent pas
+      for (let tries = 0; tries < 6; tries++) {
+        const hit = placed.find(
+          (p) => x < p.x + p.w + 6 && x + w + 6 > p.x && Math.abs(y - p.y) < 38,
+        )
+        if (!hit) break
+        y = hit.y + (y >= hit.y || hit.x === 0 ? 38 : -38)
+      }
+      placed.push({ x, y, w })
+      lines.forEach((s, i) =>
+        kit.text(ctx, s, x, y + i * 17, {
+          color: l.color,
+          halo: background,
+          font,
+          weight: i ? 400 : 600,
+        }),
+      )
+    }
+  }
+
+  function drawWinds(ctx, c) {
+    // triangle des vents : vent réel + vent de la vitesse = vent apparent
+    const { font, background, text, muted } = look.colors
+    const unit = W < 480 ? 5 : 8 // pixels par m/s
+    const dir = (x, y) => [((x * fx + y * px) / scale) * unit, ((x * fy + y * py) / scale) * unit]
+    const t = [0, controls.wind * unit]
+    const boat = dir(-state.V, state.U)
+    const ax = W < 480 ? 58 : 84
+    const ay = 34
+    kit.arrow(ctx, ax, ay, ...t, { color: muted, width: 2 })
+    kit.arrow(ctx, ax + t[0], ay + t[1], ...boat, { color: c.sea, width: 2 })
+    kit.arrow(ctx, ax, ay, t[0] + boat[0], t[1] + boat[1], { color: text, width: 3 })
+    const label = (s, x, y, color, align) =>
+      kit.text(ctx, s, x, y, { color, halo: background, font, size: 13, align })
+    label("vent réel", 12, 16, muted)
+    label(
+      "vent apparent",
+      Math.max(12, ax + boat[0] - 40),
+      ay + t[1] + Math.max(0, boat[1]) + 18,
+      text,
+    )
+  }
+
+  function draw() {
+    if (!W) return
+    const { ctx } = main
+    const c = palette()
+    ctx.clearRect(0, 0, W, H)
+    const inHull = (x, y) => Math.abs(y) < halfBeam(x) * 0.97
+
+    if (view === "ensemble") surface.draw(ctx, [c.sea], 1.6, { hidden: inHull })
+    if (view === "eau") deep.draw(ctx, c.speed, 1.7, { gain: 16 })
+
+    trace(ctx, HULL, true)
+    if (view !== "eau") {
+      ctx.fillStyle = c.hull
+      ctx.globalAlpha = view === "air" ? 0.55 : 1
+      ctx.fill()
+      ctx.globalAlpha = 1
+    }
+    ctx.strokeStyle = c.hullLine
+    ctx.lineWidth = 1.5
+    ctx.setLineDash(view === "eau" ? [6, 5] : [])
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    // dérive : profil symétrique, visible à travers la coque
+    if (controls.keel > 0 || view === "eau") {
+      const half = (t) =>
+        0.62 *
+        (0.2969 * Math.sqrt(t) - 0.126 * t - 0.3516 * t * t + 0.2843 * t ** 3 - 0.1036 * t ** 4)
+      const pts = []
+      for (let i = 0; i <= 20; i++)
+        pts.push([KEEL_LE[0] - BOAT.keelChord * (i / 20), half(i / 20) * BOAT.keelChord])
+      trace(ctx, [...pts, ...pts.map(([x, y]) => [x, -y]).reverse()], true)
+      ctx.fillStyle = c.water
+      ctx.globalAlpha = view === "eau" ? (controls.keel > 0 ? 1 : 0.25) : 0.25 + 0.5 * controls.keel
+      ctx.fill()
+      ctx.globalAlpha = 1
+    }
+
+    if (view === "ensemble") air.draw(ctx, [c.air], 1.3)
+    if (view === "air") air.draw(ctx, c.speed, 1.6)
+
+    // voile, bombée du côté sous le vent
+    if (view !== "eau") {
+      const cb = Math.cos(boom)
+      const sb = Math.sin(boom)
+      const pts = []
+      for (let i = 0; i <= 24; i++) {
+        const t = i / 24
+        const camber = sailFoil.line(t)
+        const ripple = (1 - f.sailFill) * 0.03 * Math.sin(t * 13 - clock * 16) * t
+        const n = camber + ripple
+        pts.push([
+          MAST[0] + BOAT.sailChord * (-cb * t + sb * n),
+          MAST[1] + BOAT.sailChord * (-sb * t - cb * n),
+        ])
+      }
+      trace(ctx, pts)
+      ctx.strokeStyle = c.sail
+      ctx.lineWidth = view === "air" ? 5 : 4
+      ctx.lineCap = "round"
+      ctx.stroke()
+      ctx.fillStyle = c.sail
+      ctx.beginPath()
+      ctx.arc(sx(...MAST), sy(...MAST), view === "air" ? 6 : 4.5, 0, 7)
+      ctx.fill()
+    }
+
+    // forces
+    const labels = []
+    const ce = [
+      MAST[0] + BOAT.sailChord * (-Math.cos(boom) * 0.4 + Math.sin(boom) * 0.08),
+      MAST[1] + BOAT.sailChord * (-Math.sin(boom) * 0.4 - Math.cos(boom) * 0.08),
+    ]
+    if (view !== "eau")
+      labels.push(
+        ...drawForce(
+          ctx,
+          ce,
+          f.air,
+          [-Math.cos(f.awa), -Math.sin(f.awa)],
+          {
+            total: "Force du vent",
+            bateau: ["Fait avancer", "Pousse de côté"],
+            flux: ["Portance", "Traînée"],
+          },
+          c.wind,
+          c,
+        ),
+      )
+    if (view !== "air")
+      labels.push(
+        ...drawForce(
+          ctx,
+          [KEEL_LE[0] - 0.35 * BOAT.keelChord, 0],
+          f.water,
+          [-state.V, state.U],
+          {
+            total: "Force de l'eau",
+            bateau: ["Freine", "Retient de côté"],
+            flux: ["Portance (dérive)", "Traînée"],
+          },
+          c.water,
+          c,
+        ),
+      )
+    drawLabels(ctx, labels)
+    if (view === "ensemble") drawWinds(ctx, c)
+    else drawSpeedLegend(ctx, c)
+    drawRear(c)
+    showValues()
+  }
+
+  function drawSpeedLegend(ctx, c) {
+    const { font, background, muted } = look.colors
+    const y = 20
+    kit.text(ctx, "lent", 14, y, { color: muted, halo: background, font, size: 13 })
+    c.speed.forEach((color, i) => {
+      ctx.fillStyle = color
+      ctx.fillRect(44 + i * 18, y - 4, 18, 8)
+    })
+    kit.text(ctx, "rapide", 142, y, { color: muted, halo: background, font, size: 13 })
+  }
+
+  function drawRear(c) {
+    const { ctx, node } = rear
+    const w = node.clientWidth
+    const h = node.clientHeight
+    if (!w) return
+    const { font, background, line } = look.colors
+    ctx.clearRect(0, 0, w, h)
+    const m = h / 7.6 // pixels par mètre
+    const cx = w / 2
+    const cy = h * 0.76
+    ctx.strokeStyle = c.water
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(8, cy)
+    ctx.lineTo(w - 8, cy)
+    ctx.stroke()
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.rotate(state.phi)
+    ctx.strokeStyle = c.water
+    ctx.lineWidth = 4
+    if (controls.keel > 0) {
+      ctx.beginPath()
+      ctx.moveTo(0, 0.2 * m)
+      ctx.lineTo(0, (0.2 + 1.1 * controls.keel) * m)
+      ctx.stroke()
+    }
+    ctx.beginPath()
+    ctx.moveTo(-1.05 * m, -0.45 * m)
+    ctx.quadraticCurveTo(-0.9 * m, 0.3 * m, 0, 0.32 * m)
+    ctx.quadraticCurveTo(0.9 * m, 0.3 * m, 1.05 * m, -0.45 * m)
+    ctx.closePath()
+    ctx.fillStyle = c.hull
+    ctx.fill()
+    ctx.strokeStyle = c.hullLine
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+    // voile vue par la tranche : elle s'ouvre avec la bôme
+    const open = Math.sin(boom) * 1.6 * m
+    ctx.beginPath()
+    ctx.moveTo(0, -5.4 * m)
+    ctx.quadraticCurveTo(open * 0.9 + 0.35 * m, -2.6 * m, open, -0.95 * m)
+    ctx.lineTo(0, -0.95 * m)
+    ctx.closePath()
+    ctx.fillStyle = line
+    ctx.globalAlpha = 0.35
+    ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = c.sail
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    ctx.moveTo(0, -0.45 * m)
+    ctx.lineTo(0, -5.4 * m)
+    ctx.stroke()
+    ctx.restore()
+    // couple de forces latérales : l'une en haut, l'autre en bas
+    const k =
+      (0.3 * w * (1 - Math.exp(-Math.abs(f.air[1]) / 550))) / Math.max(1, Math.abs(f.air[1]))
+    const at = (d) => [cx - Math.sin(state.phi) * d * m, cy + Math.cos(state.phi) * d * m]
+    kit.arrow(ctx, ...at(-2.6), -f.air[1] * k, 0, { color: c.wind, width: 3.5 })
+    kit.arrow(ctx, ...at(0.7), -f.water[1] * k, 0, { color: c.water, width: 3.5 })
+    kit.text(ctx, "Vue de l'arrière", 0, 10, {
+      color: look.colors.muted,
+      halo: background,
+      font,
+      size: 14,
+      weight: 400,
+    })
+  }
+
+  let lastShown = -1
+  function showValues() {
+    if (animation?.playing && clock - lastShown < 0.15) return
+    lastShown = clock
+    const one = (v) => (Math.abs(v) < 0.05 ? 0 : v).toFixed(1).replace(".", ",").replace("-", "−")
+    const sail =
+      f.sailFill < 0.7
+        ? "faseye"
+        : f.sailAttached > 0.6
+          ? "bien gonflée"
+          : f.awa > 100 * DEG
+            ? "poussée"
+            : "décroche"
+    values.set({
+      speed: `${one(state.V / KNOT)} nd`,
+      vmg: `${one(f.vmg / KNOT)} nd`,
+      leeway: `${Math.round(f.leeway / DEG)}°`,
+      heel: `${Math.round(Math.abs(state.phi) / DEG)}°`,
+      sail,
+    })
+  }
+
+  let animation
+  for (let i = 0; i < 160; i++) {
+    sailFoil.camber = 0.09 * f.sailFill
+    sailFoil.alpha = f.alpha
+    keelFoil.alpha = f.leeway
+    sailFoil.step()
+    keelFoil.step()
+  }
+  animation = kit.loop(stage, frame)
+  if (!animation.playing) pause.textContent = "Lancer"
+
+  return () => {
+    animation.stop()
+    main.stop()
+    rear.stop()
+    look.stop()
+  }
+}

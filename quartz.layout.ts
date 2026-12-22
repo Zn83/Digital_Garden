@@ -9,9 +9,16 @@ const onHome = (component: QuartzComponent) =>
 const exceptHome = (component: QuartzComponent) =>
   Component.ConditionalRender({ component, condition: (page) => !isHome(page) })
 
+/** Les articles avec simulation prennent toute la largeur, sans colonne de droite. */
+const sideColumn = (component: QuartzComponent) =>
+  Component.ConditionalRender({
+    component,
+    condition: (page) => !isHome(page) && !page.fileData.hasSimulation,
+  })
+
 /** Le graphe n'a d'intérêt que si la note est reliée à une autre. */
 const hasLinks = ({ fileData, allFiles }: QuartzComponentProps) => {
-  if (fileData.slug === "index") return false
+  if (fileData.slug === "index" || fileData.hasSimulation) return false
   const self = simplifySlug(fileData.slug!)
   const slugs = new Set(allFiles.map((f) => simplifySlug(f.slug!)))
   return (
@@ -24,7 +31,7 @@ const hasLinks = ({ fileData, allFiles }: QuartzComponentProps) => {
 export const sharedPageComponents: SharedLayout = {
   head: Component.Head(),
   header: [],
-  afterBody: [onHome(Component.HomeIndex()), Component.NoteNav()],
+  afterBody: [onHome(Component.HomeIndex()), Component.NoteNav(), Component.Simulation()],
   footer: Component.Footer({
     links: {},
   }),
@@ -63,8 +70,8 @@ export const defaultContentPageLayout: PageLayout = {
   left,
   right: [
     Component.ConditionalRender({ component: Component.Graph(), condition: hasLinks }),
-    exceptHome(Component.DesktopOnly(Component.TableOfContents())),
-    exceptHome(Component.Backlinks()),
+    sideColumn(Component.DesktopOnly(Component.TableOfContents())),
+    sideColumn(Component.Backlinks()),
   ],
 }
 

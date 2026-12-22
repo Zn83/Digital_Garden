@@ -20,7 +20,7 @@ export interface Section {
 }
 
 /** Teinte (0-360) de chaque sujet. Un nouveau dossier en reçoit une automatiquement. */
-const HUES: Record<string, number> = { Finance: 158, Maths: 232 }
+const HUES: Record<string, number> = { Finance: 158, Maths: 232, Simulations: 24 }
 
 const SECTION_EMOJI: Record<string, string> = {
   // Finance
@@ -30,6 +30,9 @@ const SECTION_EMOJI: Record<string, string> = {
   "Asset Classes": "📦",
   Applications: "⚙️",
   "Case Studies": "📘",
+  // Simulations
+  Physique: "🌊",
+  "Machine learning": "🤖",
   // Maths
   Algèbre: "🔢",
   Analyse: "📈",

@@ -25,6 +25,7 @@ import Flex from "./Flex"
 import ConditionalRender from "./ConditionalRender"
 import IndexGrid from "./IndexGrid"
 import HomeIndex from "./HomeIndex"
+import Simulation from "./Simulation"
 import HomeTitle from "./HomeTitle"
 import NoteNav from "./NoteNav"
 
@@ -55,6 +56,7 @@ export {
   Flex,
   IndexGrid,
   HomeIndex,
+  Simulation,
   HomeTitle,
   NoteNav,
   ConditionalRender,

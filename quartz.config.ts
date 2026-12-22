@@ -68,6 +68,7 @@ const config: QuartzConfig = {
         },
         keepBackground: false,
       }),
+      Plugin.Simulation(), // blocs ```simulation
       Plugin.ObsidianFlavoredMarkdown({ enableInHtmlEmbed: false }),
       Plugin.GitHubFlavoredMarkdown(),
       Plugin.TableOfContents(),
